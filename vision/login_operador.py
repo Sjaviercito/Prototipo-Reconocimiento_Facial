@@ -12,13 +12,6 @@ from vision.reconocimiento import capturar_y_reconocer
 from datos.operador_datos import obtener_rostros_operadores
 from datos.usuario_datos import obtener_usuario
 session_spoof, input_name_spoof = cargar_modelo(MODELO_ANTISPOOF_PATH)
-operadores_bd = obtener_rostros_operadores()
-operadores = []
-
-for id_usuario, nombre, username, pin_hash, blob in operadores_bd:
-    embedding = np.frombuffer(blob, dtype=np.float32)
-    operadores.append((id_usuario, nombre, username, pin_hash, embedding))
-print(f"Operadores cargados:     {len(operadores)}")
 
 app = FaceAnalysis(allowed_modules=['detection','recognition'])
 app.prepare(ctx_id=-1, det_size= DET_SIZE)
@@ -56,6 +49,12 @@ def verificar_cierre_operador(id_operador):
         return {"ok": False, "mensaje": "Operador logeado no reconocido"}
     return {"ok": True}
 def login_operador():
+    operadores_bd = obtener_rostros_operadores()
+    operadores = []
+    for id_usuario, nombre, username, pin_hash, blob in operadores_bd:
+        embedding = np.frombuffer(blob, dtype=np.float32)
+        operadores.append((id_usuario, nombre, username, pin_hash, embedding))
+    print(f"Operadores cargados:     {len(operadores)}")
     cap = cv2.VideoCapture(0)
     contador = 0
     n = 5
