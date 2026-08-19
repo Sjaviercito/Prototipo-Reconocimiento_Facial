@@ -1,9 +1,8 @@
 import pytest
 import os
 from datos.crear_bd import crear_tablas
-from datos import persona_datos, autorizador_datos, usuario_datos, departamento_datos
+from datos import persona_datos, autorizador_datos, usuario_datos, departamento_datos, asunto_datos
 from dominio import DatosPersona, DatosUsuario
-
 @pytest.fixture
 def con_firma_pendiente(base_temporal):
     from datos import reglamento_datos
@@ -28,6 +27,7 @@ def base_temporal(monkeypatch):
     # departamento (necesario para el autorizador y la persona, por las FK)
     id_depto = departamento_datos.insertar_departamento("secihti")
 
+    id_asunto = asunto_datos.insertar_asunto("redes")
     # autorizador (ahora recibe id_departamento, no texto)
     autorizador_datos.insertar_autorizador("Angel", "jefe", id_depto, "a@x.com", "555")
 

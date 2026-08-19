@@ -508,7 +508,7 @@ def procesar_visita(
             raise HTTPException(409, detail={"mensaje": "No se ha aceptado el reglamento, favor de firmar", "token": token})
 
         try:
-            id_visita = registrar_entrada(id_persona, id_operador,id_asunto, ruta_foto, "facial")
+            id_visita = registrar_entrada(id_persona= id_persona, id_usuario_entrada= id_operador ,id_asunto = id_asunto, ruta_foto=ruta_foto, tipo_entrada_visita="facial")
             return {"ok": True, "tipo": "entrada",
                     "nombre": reconocimiento["nombre"], "id_visita": id_visita}
         except ValueError as e:

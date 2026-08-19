@@ -9,7 +9,7 @@ def insertar_asunto(nombre: str, conexion: sqlite3.Connection | None = None) -> 
         cursor = conexion.cursor()
         cursor.execute("""INSERT INTO asunto(
             nombre_asunto) VALUES(?)""", (
-            nombre
+            nombre,
             ))
         if propia:
             conexion.commit()
