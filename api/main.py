@@ -41,7 +41,6 @@ from logica.gestion_operadores import validar_pin_unico
 from vision.login_operador import login_operador_web, verificar_cierre_operador
 from vision.reconocimiento_visitante import reconocer_visitante_web
 from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar
-from datos.visita_datos import tiene_visita_abierta
 from logica.gestion_reglamento import persona_puede_entrar, regenerar_token, obtener_o_generar_token_firma
 from datos.firma_datos import obtener_firma_por_token, actualizar_ruta_firma
 from utils.generar_acuse import generar_acuse_firmado
@@ -490,7 +489,7 @@ def procesar_visita(
     cv2.imwrite(ruta_foto, frame)
 
     # 3. decidir entrada o salida
-    if tiene_visita_abierta(id_persona):
+    if reconocimiento["tiene_visita_abierta"]:
         # SALIDA
         try:
             id_visita = registrar_salida(id_persona, id_operador, ruta_foto)
