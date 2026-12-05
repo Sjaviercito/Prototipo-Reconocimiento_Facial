@@ -4,13 +4,16 @@ import sqlite3
 def insertar_asunto(nombre: str, conexion: sqlite3.Connection | None = None) -> int:
     propia = conexion is None
     if propia:
-        conexion = obtener_conexion() 
+        conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
-        cursor.execute("""INSERT INTO asunto(
-            nombre_asunto) VALUES(?)""", (
-            nombre,
-            ))
+        try:
+            cursor.execute("""INSERT INTO asunto(
+                nombre_asunto) VALUES(?)""", (
+                nombre.strip(),
+                ))
+        except sqlite3.IntegrityError:
+            raise ValueError("Ese asunto ya existe")
         if propia:
             conexion.commit()
         id_asunto = cursor.lastrowid

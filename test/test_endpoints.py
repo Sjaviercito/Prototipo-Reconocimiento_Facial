@@ -34,3 +34,22 @@ def test_regenerar_token(con_firma_pendiente):
     respuesta = client.post(f"/firmas-pendientes/{id_firma}/regenerar")
     assert respuesta.status_code == 200
     assert "token" in respuesta.json()
+
+
+def test_listar_asuntos(base_temporal):
+    respuesta = client.get("/asuntos")
+    assert respuesta.status_code == 200
+    nombres = [a["nombre_asunto"] for a in respuesta.json()["asuntos"]]
+    assert "redes" in nombres  # sembrado por base_temporal
+
+
+def test_crear_asunto(base_temporal):
+    respuesta = client.post("/asuntos", data={"nombre": "mantenimiento"})
+    assert respuesta.status_code == 200
+    assert respuesta.json()["nombre"] == "mantenimiento"
+
+
+def test_crear_asunto_duplicado(base_temporal):
+    client.post("/asuntos", data={"nombre": "Soporte"})
+    respuesta = client.post("/asuntos", data={"nombre": "Soporte"})
+    assert respuesta.status_code == 400

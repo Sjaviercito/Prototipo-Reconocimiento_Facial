@@ -34,6 +34,7 @@ from config import ENTRADAS_DIR
 from datetime import datetime
 from datos.departamento_datos import obtener_departamentos, insertar_departamento
 from datos.proveedores_datos import obtener_proveedores, insertar_proveedor
+from datos.asunto_datos import obtener_asuntos, insertar_asunto
 from datos.autorizador_datos import obtener_autorizadores, insertar_autorizador
 from datos.autorizador_datos import obtener_autorizadores, insertar_autorizador
 from utils.validaciones import validar_pin, validar_password
@@ -125,6 +126,10 @@ def listar_proveedores(sesion: dict = Depends(verificar_sesion)):
 def listar_autorizadores(sesion: dict = Depends(verificar_sesion)):
     return {"autorizadores": [dict(fila) for fila in obtener_autorizadores()]}
 
+@app.get("/asuntos")
+def listar_asuntos(sesion: dict = Depends(verificar_sesion)):
+    return {"asuntos": [dict(fila) for fila in obtener_asuntos()]}
+
 @app.post("/departamentos")
 def crear_departamento(nombre: str = Form(...), sesion: dict = Depends(verificar_sesion)):
     try:
@@ -140,6 +145,15 @@ def crear_proveedor(nombre: str = Form(...), sesion: dict = Depends(verificar_se
         return {"id_proveedor": id_proveedor, "nombre": nombre}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/asuntos")
+def crear_asunto(nombre: str = Form(...), sesion: dict = Depends(verificar_sesion)):
+    try:
+        id_asunto = insertar_asunto(nombre)
+        return {"id_asunto": id_asunto, "nombre": nombre}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 @app.post("/autorizadores")
 def crear_autorizador(
     nombre: str = Form(...),
