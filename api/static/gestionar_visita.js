@@ -36,10 +36,21 @@ async function cargarAsuntos() {
         manejarNoAutorizado();
         return;
     }
+    if (!respuesta.ok) {
+        document.getElementById('aviso-asunto').textContent = 'No se pudo cargar el catálogo de asuntos';
+        return;
+    }
     const datos = await respuesta.json();
     const select = document.getElementById('select-asunto');
     const valorPrevio = select.value;
     select.innerHTML = '';
+
+    // opción vacía: el operador debe elegir, no se preselecciona ningún asunto real
+    const opcionVacia = document.createElement('option');
+    opcionVacia.value = '';
+    opcionVacia.textContent = 'Selecciona un asunto';
+    select.appendChild(opcionVacia);
+
     for (const item of datos.asuntos) {
         const opcion = document.createElement('option');
         opcion.value = item.id_asunto;
@@ -176,6 +187,8 @@ function contadorFichajes(){
         contador = 5;
     }
 }
+document.getElementById('select-asunto').addEventListener('change', iniciarPollingSiHayAsunto);
+
 window.loginOperador = loginOperador;
 window.ficharVisitante = ficharVisitante;
 window.cerrarSesion = cerrarSesion;
