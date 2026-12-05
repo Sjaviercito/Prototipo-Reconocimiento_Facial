@@ -2,6 +2,8 @@ from datos.conexion import obtener_conexion
 import sqlite3
 
 def insertar_asunto(nombre: str, conexion: sqlite3.Connection | None = None) -> int:
+    if not nombre.strip():
+        raise ValueError("El nombre del asunto no puede estar vacío")
     propia = conexion is None
     if propia:
         conexion = obtener_conexion()

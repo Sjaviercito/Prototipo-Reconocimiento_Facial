@@ -58,6 +58,14 @@ def test_crear_asunto_duplicado(base_temporal):
     assert respuesta.status_code == 400
 
 
+def test_crear_asunto_vacio_o_solo_espacios_responde_400(base_temporal):
+    respuesta_vacio = client.post("/asuntos", data={"nombre": ""})
+    assert respuesta_vacio.status_code == 400
+
+    respuesta_espacios = client.post("/asuntos", data={"nombre": "   "})
+    assert respuesta_espacios.status_code == 400
+
+
 def test_procesar_visita_entrada_guarda_el_asunto_enviado(base_temporal, monkeypatch):
     # evitar tocar cámara: reconocimiento mockeado, encuentra a la persona sembrada (id 1)
     monkeypatch.setattr(

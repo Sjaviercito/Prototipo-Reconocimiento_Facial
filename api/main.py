@@ -142,7 +142,7 @@ def crear_proveedor(nombre: str = Form(...), sesion: dict = Depends(verificar_se
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/asuntos")
-def crear_asunto(nombre: str = Form(...), sesion: dict = Depends(verificar_sesion)):
+def crear_asunto(nombre: str = Form(default=""), sesion: dict = Depends(verificar_sesion)):
     try:
         id_asunto = insertar_asunto(nombre)
         return {"id_asunto": id_asunto, "nombre": nombre}
