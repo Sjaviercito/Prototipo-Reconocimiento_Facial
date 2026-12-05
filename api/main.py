@@ -20,7 +20,7 @@ from datos.auditoria_datos import obtener_toda_la_auditoria
 from datos.reglamento_datos import obtener_reglamento_vigente, insertar_reglamento
 from datetime import datetime
 from fastapi import UploadFile, File, Form
-from config import REGLAMENTOS_DIR, FIRMAS_DIR
+from config import REGLAMENTOS_DIR
 import os
 from logica.gestion_personas import registrar_persona
 from datos.usuario_datos import obtener_todos_los_usuarios
@@ -29,7 +29,6 @@ from vision.captura_facial import CapturaFacialUI
 from logica.gestion_operadores import registrar_usuario
 from dominio import DatosUsuario, DatosPersona
 from logica.notificaciones import notificar_nuevo_reglamento, notificar_acuse_firmado
-import base64
 from config import ENTRADAS_DIR
 from datetime import datetime
 from datos.departamento_datos import obtener_departamentos, insertar_departamento
@@ -46,10 +45,6 @@ from logica.gestion_reglamento import persona_puede_entrar, regenerar_token, obt
 from datos.firma_datos import obtener_firma_por_token, actualizar_ruta_firma
 from utils.generar_acuse import generar_acuse_firmado
 from datos.persona_datos import obtener_persona
-
-class FirmaData(BaseModel):
-    imagen: str
-
 
 app = FastAPI()
 captura_operadores = CapturaFacialUI("operadores")
@@ -514,23 +509,6 @@ def procesar_visita(
                     "nombre": reconocimiento["nombre"], "id_visita": id_visita}
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-
-@app.post("/firma/guardar")
-def guardar_firma(datos: FirmaData):
-    # quitar el prefijo "data:image/png;base64,"
-    _, base64_puro = datos.imagen.split(",", 1)
-    # decodificar base64 a bytes
-    imagen_bytes = base64.b64decode(base64_puro)
-
-    # guardar como archivo
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    nombre = f"firma_{timestamp}.png"
-    os.makedirs(FIRMAS_DIR, exist_ok=True)
-    ruta = os.path.join(FIRMAS_DIR, nombre)
-    with open(ruta, "wb") as f:
-        f.write(imagen_bytes)
-
-    return {"ruta": ruta}
 
 class FirmaData(BaseModel):
     firma: str
