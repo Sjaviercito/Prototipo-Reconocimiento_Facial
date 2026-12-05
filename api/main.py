@@ -165,19 +165,7 @@ def crear_autorizador(
 ):
     id_autorizador = insertar_autorizador(nombre, puesto, id_departamento, correo, telefono)
     return {"id_autorizador": id_autorizador, "nombre": nombre}
-   
-@app.post("/autorizadores")
-def crear_autorizador(
-    nombre: str = Form(...),
-    puesto: str = Form(...),
-    departamento: str = Form(...),
-    correo: str = Form(...),
-    telefono: str = Form(...),
-    sesion: dict = Depends(verificar_sesion)
-):
-    id_autorizador = insertar_autorizador(nombre, puesto, departamento, correo, telefono)
-    return {"id_autorizador": id_autorizador, "nombre": nombre}
-   
+
 @app.get("/auditoria")
 def ver_auditoria(sesion: dict = Depends(verificar_sesion)):
     registros = obtener_toda_la_auditoria()
