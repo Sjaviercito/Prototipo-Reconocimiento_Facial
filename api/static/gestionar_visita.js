@@ -66,6 +66,10 @@ function iniciarPollingSiHayAsunto() {
     const select = document.getElementById('select-asunto');
     const aviso = document.getElementById('aviso-asunto');
     if (!select.value) {
+        if (guardarId) {
+            clearInterval(guardarId);
+            guardarId = null;
+        }
         aviso.textContent = 'Selecciona un asunto para empezar a fichar';
         return;
     }
