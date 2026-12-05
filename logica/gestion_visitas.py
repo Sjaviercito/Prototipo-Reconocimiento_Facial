@@ -1,10 +1,13 @@
 from datos.persona_datos import obtener_persona
 from datos.autorizador_datos import obtener_autorizador
+from datos.asunto_datos import obtener_asunto
 from datos.visita_datos import tiene_visita_abierta, insertar_visita, obtener_visita_abierta, cerrar_visita, obtener_ultima_visita
 from datos.auditoria_datos import insertar_auditoria
 from datetime import datetime
 from dominio import DatosVisita
 def registrar_entrada(id_persona: int, id_usuario_entrada: int , ruta_foto: str, tipo_entrada_visita: str, id_asunto: int) -> int:
+    if obtener_asunto(id_asunto) is None:
+        raise ValueError("El asunto no existe")
     if tiene_visita_abierta(id_persona):
         raise ValueError("La persona ya tiene una visita abierta")
     persona = obtener_persona(id_persona)
