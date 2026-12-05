@@ -16,8 +16,18 @@
 
     <!-- Estado 2: sesión abierta -->
     <section id="seccion-fichaje" style="display:none">
-        <p id="contador-fichajes"></p>
         <h2>Sesión activa: <span id="nombre-operador"></span></h2>
+
+        <label for="select-asunto">Asunto:</label>
+        <select id="select-asunto"></select>
+        <button type="button" onclick="mostrarNuevoAsunto()">+</button>
+        <div id="form-nuevo-asunto" style="display:none">
+            <input type="text" id="nuevo-asunto-nombre" placeholder="Nombre nuevo">
+            <button type="button" onclick="agregarAsunto()">Guardar</button>
+        </div>
+        <p id="aviso-asunto"></p>
+
+        <p id="contador-fichajes"></p>
         <button onclick="cerrarSesion()">Cerrar sesión</button>
         <p id="resultado"></p>
     </section>
