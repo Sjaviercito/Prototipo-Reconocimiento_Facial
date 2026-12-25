@@ -1,0 +1,30 @@
+#barra-nav {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: #2c3e50;
+    padding: 12px 20px;
+    margin-bottom: 20px;
+    font-family: Arial, sans-serif;
+}
+
+#barra-nav a,
+#barra-nav .nav-activo {
+    color: white;
+    text-decoration: none;
+    font-size: 14px;
+}
+
+#barra-nav a:hover {
+    text-decoration: underline;
+}
+
+#barra-nav .nav-activo {
+    font-weight: bold;
+    text-decoration: underline;
+}
+
+#barra-nav button {
+    margin-left: auto;
+    cursor: pointer;
+}
