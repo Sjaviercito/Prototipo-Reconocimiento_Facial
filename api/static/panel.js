@@ -85,10 +85,7 @@ async function actualizar_todo() {
     await cargarReglamentoVigente();
     
 }
-function cerrarSesion() {
-    localStorage.removeItem('token');
-    window.location.href = '/login-page';
-}
+// cerrarSesion() ahora vive en nav.js como cerrarSesionPanel() (lógica compartida con la barra de navegación)
 async function cargarReglamentoVigente() {
     const respuesta = await fetch('/reglamento-vigente', {
         headers: { 'Authorization': 'Bearer ' + token }
