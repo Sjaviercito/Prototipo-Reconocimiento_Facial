@@ -10,11 +10,11 @@ app = FaceAnalysis(allowed_modules=['detection', 'recognition'])
 app.prepare(ctx_id=-1, det_size=DET_SIZE)
 
 
-def capturar_y_reconocer(lista_embeddings: list) -> dict:
+def capturar_frame() -> dict:
     """
-    lista_embeddings: lista de tuplas (id, embedding).
-    Captura un frame, detecta una cara, la compara contra la lista,
-    verifica anti-spoof y devuelve el mejor match.
+    Abre la cámara, captura un frame y la libera. No reconoce ni valida
+    nada: la usan tanto el flujo facial (capturar_y_reconocer) como el
+    fichaje manual, que solo necesita la foto de evidencia.
     """
     cap = cv2.VideoCapture(0)
     ret, frame = cap.read()
@@ -22,6 +22,20 @@ def capturar_y_reconocer(lista_embeddings: list) -> dict:
 
     if not ret:
         return {"ok": False, "mensaje": "No se pudo acceder a la cámara"}
+
+    return {"ok": True, "frame": frame}
+
+
+def capturar_y_reconocer(lista_embeddings: list) -> dict:
+    """
+    lista_embeddings: lista de tuplas (id, embedding).
+    Captura un frame, detecta una cara, la compara contra la lista,
+    verifica anti-spoof y devuelve el mejor match.
+    """
+    resultado_captura = capturar_frame()
+    if not resultado_captura["ok"]:
+        return resultado_captura
+    frame = resultado_captura["frame"]
 
     faces = app.get(frame)
     if len(faces) != 1:
