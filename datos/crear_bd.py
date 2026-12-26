@@ -96,12 +96,58 @@ def crear_tablas():
             motivo_manual_salida_visita TEXT,
             detalle_manual_salida_visita TEXT,
             id_site INTEGER NOT NULL,
+            id_captura_retroactiva INTEGER,
             FOREIGN KEY (id_usuario_entrada) REFERENCES usuario(id_usuario),
             FOREIGN KEY (id_usuario_salida) REFERENCES usuario(id_usuario),
             FOREIGN KEY (id_autorizador) REFERENCES autorizador(id_autorizador),
             FOREIGN KEY (id_persona) REFERENCES persona(id_persona),
             FOREIGN KEY (id_asunto) REFERENCES asunto(id_asunto),
-            FOREIGN KEY (id_site) REFERENCES site(id_site)
+            FOREIGN KEY (id_site) REFERENCES site(id_site),
+            FOREIGN KEY (id_captura_retroactiva) REFERENCES captura_retroactiva(id_captura_retroactiva)
+        );
+        CREATE TABLE IF NOT EXISTS captura_retroactiva (
+            id_captura_retroactiva INTEGER PRIMARY KEY AUTOINCREMENT,
+            tipo_captura TEXT NOT NULL CHECK (tipo_captura IN ('visita_completa', 'cierre', 'correccion_entrada')),
+
+            -- visita_completa (fecha_visita/hora_entrada también representan, para
+            -- correccion_entrada, la fecha/hora de entrada NUEVA que se pide)
+            id_persona INTEGER,
+            id_asunto INTEGER,
+            fecha_visita TEXT,
+            hora_entrada TEXT,
+            hora_salida TEXT,
+
+            -- cierre
+            id_visita_a_cerrar INTEGER,
+
+            -- correccion_entrada
+            id_visita_a_corregir INTEGER,
+            fecha_entrada_original TEXT,
+            hora_entrada_original TEXT,
+
+            -- comunes a los tres tipos
+            id_site INTEGER NOT NULL,
+            id_usuario_atendio INTEGER,
+            id_usuario_captura INTEGER NOT NULL,
+            fecha_hora_captura TEXT NOT NULL,
+            motivo TEXT NOT NULL,
+            detalle TEXT,
+            ruta_hoja TEXT NOT NULL,
+
+            estado TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aprobada', 'rechazada')),
+            id_usuario_resolucion INTEGER,
+            fecha_hora_resolucion TEXT,
+            motivo_rechazo TEXT,
+            sin_firma_reglamento INTEGER,
+
+            FOREIGN KEY (id_persona) REFERENCES persona(id_persona),
+            FOREIGN KEY (id_asunto) REFERENCES asunto(id_asunto),
+            FOREIGN KEY (id_site) REFERENCES site(id_site),
+            FOREIGN KEY (id_visita_a_cerrar) REFERENCES visita(id_visita),
+            FOREIGN KEY (id_visita_a_corregir) REFERENCES visita(id_visita),
+            FOREIGN KEY (id_usuario_atendio) REFERENCES usuario(id_usuario),
+            FOREIGN KEY (id_usuario_captura) REFERENCES usuario(id_usuario),
+            FOREIGN KEY (id_usuario_resolucion) REFERENCES usuario(id_usuario)
         );
         CREATE TABLE IF NOT EXISTS reglamento(
             id_reglamento INTEGER PRIMARY KEY AUTOINCREMENT,
