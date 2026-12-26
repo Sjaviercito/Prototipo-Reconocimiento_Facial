@@ -4,11 +4,14 @@ from dataclasses import dataclass
 # Un solo lugar en el backend; el frontend la obtiene de GET /motivos-manual,
 # no la hardcodea.
 MOTIVO_OTRO = "Otro"
+# nombrado aparte porque logica/gestion_retroactiva.py lo compara literal
+# (decisión 6c: solo esta entrada manual se puede corregir).
+MOTIVO_MANUAL_CAIDA_SISTEMA = "Entró durante caída del sistema"
 MOTIVOS_MANUAL = [
     "No reconoció la cara",
     "Cubrebocas o lentes",
     "Mala iluminación",
-    "Entró durante caída del sistema",
+    MOTIVO_MANUAL_CAIDA_SISTEMA,
     MOTIVO_OTRO,
 ]
 

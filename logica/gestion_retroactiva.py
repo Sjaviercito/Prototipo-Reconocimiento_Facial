@@ -18,11 +18,12 @@ from datos.visita_datos import (
     actualizar_entrada_visita,
     cerrar_visita,
     obtener_visitas_empalmadas,
+    obtener_visitas_entrada_manual_por_caida,
     insertar_visita,
     obtener_ultima_visita_cerrada_antes_de,
     obtener_visita,
 )
-from dominio import DatosVisita, MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
+from dominio import DatosVisita, MOTIVO_MANUAL_CAIDA_SISTEMA, MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
 from logica.gestion_reglamento import persona_puede_entrar
 
 
@@ -187,7 +188,7 @@ def validar_captura_correccion(
     visita = obtener_visita(id_visita_a_corregir)
     if visita is None:
         raise ValueError("La visita no existe")
-    if visita["tipo_entrada_visita"] != "manual" or visita["motivo_manual_entrada_visita"] != "Entró durante caída del sistema":
+    if visita["tipo_entrada_visita"] != "manual" or visita["motivo_manual_entrada_visita"] != MOTIVO_MANUAL_CAIDA_SISTEMA:
         raise ValueError("Solo se puede corregir la hora de entrada de una visita manual por caída del sistema")
     if not _dentro_del_plazo(visita["fecha_visita"]):
         raise ValueError(f"La visita debe ser de los últimos {PLAZO_CAPTURA_RETROACTIVA_DIAS} días")
@@ -214,6 +215,14 @@ def validar_captura_correccion(
         raise ValueError("Ya hay una solicitud de corrección pendiente para esta visita")
 
     return hora_entrada_nueva
+
+
+def listar_visitas_corregibles() -> list[dict]:
+    """Decisión 6c: visitas que de verdad califican para 'corrección de hora
+    de entrada' — entrada manual por caída del sistema y, además, dentro del
+    plazo (el plazo es una regla de negocio, no vive en datos/)."""
+    candidatas = obtener_visitas_entrada_manual_por_caida()
+    return [dict(visita) for visita in candidatas if _dentro_del_plazo(visita["fecha_visita"])]
 
 
 def registrar_captura(

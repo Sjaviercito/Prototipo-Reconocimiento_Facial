@@ -109,23 +109,11 @@ async function cargarPersonasAdentro() {
     }
 }
 
-function diasDesde(fecha) {
-    const unDia = 24 * 60 * 60 * 1000;
-    const hoy = new Date();
-    const otraFecha = new Date(fecha + 'T00:00:00');
-    return Math.round((hoy.setHours(0, 0, 0, 0) - otraFecha.getTime()) / unDia);
-}
-
 async function cargarVisitasParaCorreccion() {
-    // decisión 6c: solo entradas manuales (el servidor es quien de verdad
-    // valida que el motivo haya sido "Entró durante caída del sistema";
-    // GET /visitas no expone el motivo, así que aquí solo se preselecciona
-    // por tipo + plazo — una elección que no califique la rechaza el
-    // servidor con un mensaje claro).
-    const datos = await obtenerJSON('/visitas');
-    visitasParaCorreccionCache = datos.visitas.filter(
-        v => v.tipo_entrada_visita === 'manual' && diasDesde(v.fecha_visita) <= 7
-    );
+    // decisión 6c: el servidor decide qué visitas califican (entrada manual
+    // por caída del sistema, dentro del plazo), no el cliente.
+    const datos = await obtenerJSON('/capturas-retroactivas/visitas-corregibles');
+    visitasParaCorreccionCache = datos.visitas;
     const select = document.getElementById('correccion-visita');
     select.innerHTML = '<option value="">-- Elige la visita --</option>';
     for (const visita of visitasParaCorreccionCache) {

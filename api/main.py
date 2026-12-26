@@ -49,6 +49,7 @@ from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_pr
 from logica.gestion_retroactiva import (
     registrar_captura, aprobar_captura, rechazar_captura, CapturaNoPendienteError,
     validar_captura_visita_completa, validar_captura_cierre, validar_captura_correccion,
+    listar_visitas_corregibles,
 )
 from logica.gestion_reglamento import persona_puede_entrar, regenerar_token, obtener_o_generar_token_firma
 from datos.firma_datos import obtener_firma_por_token, actualizar_ruta_firma
@@ -625,6 +626,14 @@ def _opt_int(valor: str | None) -> int | None:
 @app.get("/motivos-retroactiva")
 def listar_motivos_retroactiva(sesion: dict = Depends(verificar_sesion)):
     return {"motivos": MOTIVOS_RETROACTIVA}
+
+
+@app.get("/capturas-retroactivas/visitas-corregibles")
+def listar_visitas_corregibles_endpoint(sesion: dict = Depends(verificar_sesion)):
+    # decisión 6c: el selector del operador ya no filtra en el cliente
+    # (GET /visitas no expone el motivo manual); aquí el servidor es quien
+    # de verdad decide qué visitas califican.
+    return {"visitas": listar_visitas_corregibles()}
 
 
 @app.get("/capturas-retroactivas", response_class=HTMLResponse)

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from api.main import app
 from api.seguridad import verificar_sesion
 from logica.gestion_retroactiva import registrar_captura
+from logica.gestion_visitas import registrar_entrada, registrar_salida
 
 client = TestClient(app)
 
@@ -204,3 +205,28 @@ def test_listar_motivos_retroactiva(base_temporal):
     respuesta = client.get("/motivos-retroactiva")
     assert respuesta.status_code == 200
     assert "Otro" in respuesta.json()["motivos"]
+
+
+def test_visitas_corregibles_solo_entrada_manual_por_caida_dentro_del_plazo(base_temporal):
+    # califica: manual, por caída del sistema
+    id_v1 = registrar_entrada(
+        id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="manual", id_asunto=1,
+        motivo_manual="Entró durante caída del sistema",
+    )
+    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="fs.jpg", tipo_salida_visita="facial")
+
+    # no califica: manual, pero por otro motivo
+    registrar_entrada(
+        id_persona=1, id_usuario_entrada=1, ruta_foto="f2.jpg", tipo_entrada_visita="manual", id_asunto=1,
+        motivo_manual="No reconoció la cara",
+    )
+    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="fs2.jpg", tipo_salida_visita="facial")
+
+    # no califica: ni siquiera es manual
+    registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f3.jpg", tipo_entrada_visita="facial", id_asunto=1)
+
+    sesion_como(1, "operador")
+    respuesta = client.get("/capturas-retroactivas/visitas-corregibles")
+    assert respuesta.status_code == 200
+    ids = [v["id_visita"] for v in respuesta.json()["visitas"]]
+    assert ids == [id_v1]

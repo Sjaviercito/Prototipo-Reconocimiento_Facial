@@ -1,7 +1,7 @@
 
 from datos.conexion import obtener_conexion
 import sqlite3
-from dominio import DatosVisita
+from dominio import DatosVisita, MOTIVO_MANUAL_CAIDA_SISTEMA
 
 def tiene_visita_abierta(id_persona: int) -> bool:
     conexion = obtener_conexion()
@@ -188,6 +188,26 @@ def obtener_visitas_empalmadas(id_persona: int, fecha: str, hora_entrada: str, h
               AND (hora_salida_visita IS NULL OR (fecha_visita || ' ' || hora_salida_visita) > ?)
             ORDER BY fecha_visita, hora_entrada_visita
         """, (id_persona, excluir_id_visita, excluir_id_visita, fin_nuevo, inicio_nuevo))
+        return cursor.fetchall()
+    finally:
+        conexion.close()
+
+
+def obtener_visitas_entrada_manual_por_caida() -> list[sqlite3.Row]:
+    """Contrato 03b, decisión 6c: entradas manuales candidatas a 'corrección
+    de hora de entrada' por el motivo (quién decide si además siguen dentro
+    del plazo es logica/, no esta capa)."""
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute("""
+            SELECT v.id_visita, v.fecha_visita, v.hora_entrada_visita, p.nombre_persona
+            FROM visita v
+            JOIN persona p ON v.id_persona = p.id_persona
+            WHERE v.tipo_entrada_visita = 'manual'
+              AND v.motivo_manual_entrada_visita = ?
+            ORDER BY v.fecha_visita DESC, v.hora_entrada_visita DESC
+        """, (MOTIVO_MANUAL_CAIDA_SISTEMA,))
         return cursor.fetchall()
     finally:
         conexion.close()
