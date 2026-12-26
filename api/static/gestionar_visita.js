@@ -226,6 +226,14 @@ async function cargarPersonasManual() {
 function renderizarPersonasManual(lista) {
     const select = document.getElementById('select-persona-manual');
     select.innerHTML = '';
+
+    // opción vacía siempre primero: nunca se autoselecciona una persona real
+    // (integridad de evidencia), y se conserva aunque se filtre la lista
+    const opcionVacia = document.createElement('option');
+    opcionVacia.value = '';
+    opcionVacia.textContent = '-- Elige a la persona --';
+    select.appendChild(opcionVacia);
+
     for (const persona of lista) {
         const opcion = document.createElement('option');
         opcion.value = persona.id_persona;
@@ -253,6 +261,13 @@ async function cargarMotivosManual() {
     const datos = await respuesta.json();
     const select = document.getElementById('select-motivo-manual');
     select.innerHTML = '';
+
+    // opción vacía siempre primero: nunca se autoselecciona un motivo real
+    const opcionVacia = document.createElement('option');
+    opcionVacia.value = '';
+    opcionVacia.textContent = '-- Elige el motivo --';
+    select.appendChild(opcionVacia);
+
     for (const motivo of datos.motivos) {
         const opcion = document.createElement('option');
         opcion.value = motivo;
