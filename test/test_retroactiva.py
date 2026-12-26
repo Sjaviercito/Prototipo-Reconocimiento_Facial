@@ -1,6 +1,7 @@
 import pytest
 from datetime import datetime, timedelta
 
+from datos.captura_retroactiva_datos import obtener_captura
 from datos.conexion import obtener_conexion
 from datos.visita_datos import tiene_visita_abierta, obtener_visita
 from logica import gestion_retroactiva as gr
@@ -84,29 +85,128 @@ def test_captura_visita_completa_salida_antes_que_entrada_da_error(base_temporal
         )
 
 
-def test_captura_visita_completa_empalme_con_visita_existente_da_error(base_temporal):
-    registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
-    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="f2.jpg", tipo_salida_visita="facial")
+def test_captura_visita_completa_hora_salida_futura_da_error(base_temporal, monkeypatch):
+    # mockear "ahora" (igual que test_revalidacion_del_plazo_al_aprobar) en
+    # vez de usar un reloj real cerca de medianoche, para que el caso no sea
+    # intermitente.
+    class AhoraFijo(gr.datetime):
+        @classmethod
+        def now(cls):
+            return gr.datetime(2026, 1, 1, 10, 0, 0)
+
+    monkeypatch.setattr(gr, "datetime", AhoraFijo)
     with pytest.raises(ValueError):
         registrar_captura(
             tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
             ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
-            id_persona=1, id_asunto=1, fecha_visita=hoy(), hora_entrada="00:00", hora_salida="23:59",
+            id_persona=1, id_asunto=1, fecha_visita="2026-01-01", hora_entrada="08:00", hora_salida="11:00",
         )
 
 
-def test_captura_visita_completa_empalme_con_otra_pendiente_da_error(base_temporal):
-    registrar_captura(
+# --- Contrato 03b (corrección): independencia del evento retroactivo ---
+# una visita abierta, o un empalme con otra visita/captura, ya no bloquean
+# nada: solo generan un aviso para que decida el admin.
+
+def test_persona_adentro_hoy_no_bloquea_capturar_ni_aprobar_visita_pasada(base_temporal):
+    registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    assert tiene_visita_abierta(1)
+
+    id_captura = registrar_captura(
         tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
         ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
         id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="08:00", hora_salida="10:00",
     )
-    with pytest.raises(ValueError):
-        registrar_captura(
-            tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
-            ruta_hoja="hoja2.jpg", id_usuario_atendio=2,
-            id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="09:00", hora_salida="11:00",
-        )
+    fila = obtener_captura(id_captura)
+    assert fila["empalme_detectado"] == 0  # hoy no se empalma con hace 2 días
+
+    resultado = aprobar_captura(id_captura, id_usuario_aprueba=3)
+    assert resultado["id_visita"] is not None
+    assert tiene_visita_abierta(1)  # la visita de hoy sigue intacta: eventos independientes
+
+
+def test_empalme_con_visita_abierta_genera_aviso_sin_bloquear(base_temporal):
+    id_visita_abierta = registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    backdatear_visita(id_visita_abierta, hace(1), "08:00:00")  # sigue abierta, pero de ayer
+
+    id_captura = registrar_captura(
+        tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_persona=1, id_asunto=1, fecha_visita=hace(1), hora_entrada="10:00", hora_salida="12:00",
+    )
+    fila = obtener_captura(id_captura)
+    assert fila["empalme_detectado"] == 1
+    assert f"#{id_visita_abierta}" in fila["descripcion_empalme"]
+
+    resultado = aprobar_captura(id_captura, id_usuario_aprueba=3)
+    assert resultado["id_visita"] is not None
+    assert tiene_visita_abierta(1)  # la visita abierta original no se toca
+
+
+def test_empalme_con_visita_cerrada_genera_aviso_sin_bloquear(base_temporal):
+    id_visita = registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="f2.jpg", tipo_salida_visita="facial")
+    backdatear_visita(id_visita, hace(2))
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
+    cursor.execute("UPDATE visita SET hora_salida_visita = '10:00:00' WHERE id_visita = ?", (id_visita,))
+    conexion.commit()
+    conexion.close()
+
+    id_captura = registrar_captura(
+        tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="09:00", hora_salida="11:00",
+    )
+    fila = obtener_captura(id_captura)
+    assert fila["empalme_detectado"] == 1
+    assert f"#{id_visita}" in fila["descripcion_empalme"]
+
+    resultado = aprobar_captura(id_captura, id_usuario_aprueba=3)
+    assert resultado["id_visita"] is not None
+
+
+def test_empalme_con_otra_captura_pendiente_genera_aviso_sin_bloquear(base_temporal):
+    primera = registrar_captura(
+        tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="08:00", hora_salida="10:00",
+    )
+    segunda = registrar_captura(
+        tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
+        ruta_hoja="hoja2.jpg", id_usuario_atendio=2,
+        id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="09:00", hora_salida="11:00",
+    )
+    fila = obtener_captura(segunda)
+    assert fila["empalme_detectado"] == 1
+    assert f"#{primera}" in fila["descripcion_empalme"]
+
+    aprobar_captura(primera, id_usuario_aprueba=3)
+    resultado = aprobar_captura(segunda, id_usuario_aprueba=3)
+    assert resultado["id_visita"] is not None
+
+
+def test_aviso_de_empalme_se_recalcula_al_aprobar(base_temporal):
+    id_captura = registrar_captura(
+        tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="08:00", hora_salida="10:00",
+    )
+    assert obtener_captura(id_captura)["empalme_detectado"] == 0
+
+    # aparece una visita que sí se empalma, después de haber capturado
+    id_visita_nueva = registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="fx.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="fy.jpg", tipo_salida_visita="facial")
+    backdatear_visita(id_visita_nueva, hace(2), "09:00:00")
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
+    cursor.execute("UPDATE visita SET hora_salida_visita = '09:30:00' WHERE id_visita = ?", (id_visita_nueva,))
+    conexion.commit()
+    conexion.close()
+
+    aprobar_captura(id_captura, id_usuario_aprueba=3)
+    fila = obtener_captura(id_captura)
+    assert fila["empalme_detectado"] == 1
+    assert f"#{id_visita_nueva}" in fila["descripcion_empalme"]
 
 
 def test_captura_motivo_invalido_da_error(base_temporal):

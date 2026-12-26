@@ -169,25 +169,26 @@ def obtener_visita(id_visita: int) -> sqlite3.Row | None:
         conexion.close()
 
 
-def existe_empalme_visita(id_persona: int, fecha: str, hora_entrada: str, hora_salida: str, excluir_id_visita: int | None = None) -> bool:
-    """Contrato 03b, decisión 5: si el nuevo intervalo [entrada, salida) se
-    empalma con alguna visita YA CERRADA de la misma persona. Una visita
-    abierta cuenta como empalme siempre (se resuelve aparte, no aquí)."""
+def obtener_visitas_empalmadas(id_persona: int, fecha: str, hora_entrada: str, hora_salida: str, excluir_id_visita: int | None = None) -> list[sqlite3.Row]:
+    """Contrato 03b (corrección): visitas de la misma persona, abiertas o
+    cerradas, cuyo horario se empalma con el nuevo intervalo
+    [hora_entrada, hora_salida). Ya no bloquea nada por sí solo — es un
+    aviso para el admin (independencia del evento retroactivo); una visita
+    abierta se trata como si siguiera hasta ahora mismo."""
     conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
         inicio_nuevo = f"{fecha} {hora_entrada}"
         fin_nuevo = f"{fecha} {hora_salida}"
         cursor.execute("""
-            SELECT 1 FROM visita
+            SELECT * FROM visita
             WHERE id_persona = ?
-              AND hora_salida_visita IS NOT NULL
               AND (? IS NULL OR id_visita != ?)
               AND (fecha_visita || ' ' || hora_entrada_visita) < ?
-              AND (fecha_visita || ' ' || hora_salida_visita) > ?
-            LIMIT 1
+              AND (hora_salida_visita IS NULL OR (fecha_visita || ' ' || hora_salida_visita) > ?)
+            ORDER BY fecha_visita, hora_entrada_visita
         """, (id_persona, excluir_id_visita, excluir_id_visita, fin_nuevo, inicio_nuevo))
-        return cursor.fetchone() is not None
+        return cursor.fetchall()
     finally:
         conexion.close()
 

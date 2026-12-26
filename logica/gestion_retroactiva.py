@@ -6,7 +6,7 @@ from datos.auditoria_datos import insertar_auditoria
 from datos.autorizador_datos import obtener_autorizador
 from datos.captura_retroactiva_datos import (
     actualizar_resolucion_captura,
-    existe_captura_pendiente_empalmada,
+    obtener_capturas_pendientes_empalmadas,
     existe_captura_pendiente_para_visita,
     insertar_captura_retroactiva,
     obtener_captura,
@@ -17,11 +17,10 @@ from datos.site_datos import obtener_o_crear_site_actual
 from datos.visita_datos import (
     actualizar_entrada_visita,
     cerrar_visita,
-    existe_empalme_visita,
+    obtener_visitas_empalmadas,
     insertar_visita,
     obtener_ultima_visita_cerrada_antes_de,
     obtener_visita,
-    tiene_visita_abierta,
 )
 from dominio import DatosVisita, MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
 from logica.gestion_reglamento import persona_puede_entrar
@@ -80,6 +79,35 @@ def _dentro_del_plazo(fecha: str) -> bool:
     return (hoy - fecha_dt).days <= PLAZO_CAPTURA_RETROACTIVA_DIAS
 
 
+def _describir_empalmes_visita_completa(
+    id_persona: int, fecha_visita: str, hora_entrada: str, hora_salida: str, excluir_captura_id: int | None = None,
+) -> tuple[bool, str | None]:
+    """Contrato 03b (corrección), decisión 5: el empalme de una visita_completa
+    con otra visita (abierta o cerrada) o con otra captura pendiente de la
+    misma persona ya no es un error — es un aviso para que el admin decida.
+    Regresa (empalme_detectado, descripcion_empalme)."""
+    partes = []
+    for visita in obtener_visitas_empalmadas(id_persona, fecha_visita, hora_entrada, hora_salida):
+        if visita["hora_salida_visita"] is None:
+            partes.append(
+                f"visita abierta #{visita['id_visita']} (entró {visita['fecha_visita']} {visita['hora_entrada_visita']})"
+            )
+        else:
+            partes.append(
+                f"visita #{visita['id_visita']} ({visita['fecha_visita']} {visita['hora_entrada_visita']} a {visita['hora_salida_visita']})"
+            )
+    for captura in obtener_capturas_pendientes_empalmadas(
+        id_persona, fecha_visita, hora_entrada, hora_salida, excluir_id=excluir_captura_id
+    ):
+        partes.append(
+            f"captura pendiente #{captura['id_captura_retroactiva']} "
+            f"({captura['fecha_visita']} {captura['hora_entrada']} a {captura['hora_salida']})"
+        )
+    if not partes:
+        return False, None
+    return True, "Se empalma con: " + "; ".join(partes)
+
+
 def validar_captura_visita_completa(
     id_persona: int,
     id_asunto: int,
@@ -89,8 +117,12 @@ def validar_captura_visita_completa(
     motivo: str,
     detalle: str | None,
     excluir_captura_id: int | None = None,
-) -> tuple[str, str]:
-    """Decisión 5. Regresa (hora_entrada, hora_salida) ya normalizadas."""
+) -> tuple[str, str, bool, str | None]:
+    """Decisión 5 (corrección). Regresa (hora_entrada, hora_salida,
+    empalme_detectado, descripcion_empalme) ya normalizados/calculados.
+    El evento retroactivo es independiente de cualquier otro: ni una visita
+    abierta ni un empalme con otra visita o captura pendiente bloquean
+    capturar ni aprobar — solo generan un aviso para el admin."""
     validar_motivo_retroactiva(motivo, detalle)
     if obtener_persona(id_persona) is None:
         raise ValueError("La persona no existe")
@@ -103,15 +135,14 @@ def validar_captura_visita_completa(
     hora_salida = _normalizar_hora(hora_salida)
     if hora_salida <= hora_entrada:
         raise ValueError("La hora de salida debe ser posterior a la de entrada")
+    if _parsear_momento(fecha_visita, hora_salida) > datetime.now():
+        raise ValueError("La hora de salida no puede ser futura")
 
-    if tiene_visita_abierta(id_persona):
-        raise ValueError("La persona ya tiene una visita abierta; para eso está la entrada manual")
-    if existe_empalme_visita(id_persona, fecha_visita, hora_entrada, hora_salida):
-        raise ValueError("Esa persona ya tiene una visita registrada que se empalma con este horario")
-    if existe_captura_pendiente_empalmada(id_persona, fecha_visita, hora_entrada, hora_salida, excluir_id=excluir_captura_id):
-        raise ValueError("Ya hay otra captura pendiente de esa persona que se empalma con este horario")
+    empalme_detectado, descripcion_empalme = _describir_empalmes_visita_completa(
+        id_persona, fecha_visita, hora_entrada, hora_salida, excluir_captura_id=excluir_captura_id,
+    )
 
-    return hora_entrada, hora_salida
+    return hora_entrada, hora_salida, empalme_detectado, descripcion_empalme
 
 
 def validar_captura_cierre(
@@ -213,7 +244,7 @@ def registrar_captura(
             raise ValueError("El operador que atendió es obligatorio")
         if hora_salida is None:
             raise ValueError("La hora de salida es obligatoria para una visita completa")
-        hora_entrada, hora_salida = validar_captura_visita_completa(
+        hora_entrada, hora_salida, empalme_detectado, descripcion_empalme = validar_captura_visita_completa(
             id_persona, id_asunto, fecha_visita, hora_entrada, hora_salida, motivo, detalle
         )
         id_captura = insertar_captura_retroactiva(
@@ -221,6 +252,7 @@ def registrar_captura(
             fecha_hora_captura=ahora, motivo=motivo, ruta_hoja=ruta_hoja, detalle=detalle,
             id_persona=id_persona, id_asunto=id_asunto, fecha_visita=fecha_visita,
             hora_entrada=hora_entrada, hora_salida=hora_salida, id_usuario_atendio=id_usuario_atendio,
+            empalme_detectado=int(empalme_detectado), descripcion_empalme=descripcion_empalme,
         )
     elif tipo_captura == "cierre":
         if id_usuario_atendio is None:
@@ -249,7 +281,7 @@ def registrar_captura(
 
 
 def _aprobar_visita_completa(captura, id_usuario_aprueba: int, ahora: str, conexion) -> dict:
-    hora_entrada, hora_salida = validar_captura_visita_completa(
+    hora_entrada, hora_salida, empalme_detectado, descripcion_empalme = validar_captura_visita_completa(
         captura["id_persona"], captura["id_asunto"], captura["fecha_visita"],
         captura["hora_entrada"], captura["hora_salida"], captura["motivo"], captura["detalle"],
         excluir_captura_id=captura["id_captura_retroactiva"],
@@ -277,9 +309,13 @@ def _aprobar_visita_completa(captura, id_usuario_aprueba: int, ahora: str, conex
         id_visita, hora_salida, captura["ruta_hoja"], captura["id_usuario_atendio"],
         tipo_salida_visita="retroactiva", id_captura_retroactiva=captura["id_captura_retroactiva"], conexion=conexion,
     )
+    # el aviso de empalme se recalcula aquí: pudo cambiar desde que se
+    # capturó (otra visita o captura ya no está, o apareció una nueva)
     actualizar_resolucion_captura(
         captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora,
-        sin_firma_reglamento=sin_firma_reglamento, conexion=conexion,
+        sin_firma_reglamento=sin_firma_reglamento,
+        empalme_detectado=int(empalme_detectado), descripcion_empalme=descripcion_empalme,
+        conexion=conexion,
     )
     return {"id_visita": id_visita}
 
@@ -374,9 +410,14 @@ def rechazar_captura(id_captura_retroactiva: int, id_usuario_rechaza: int, motiv
     conexion = obtener_conexion()
     try:
         ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        # rechazar no recalcula el aviso de empalme (eso solo pasa al
+        # aprobar); se conserva el que ya tenía la captura, para no perder
+        # la evidencia de por qué se rechazó
         actualizar_resolucion_captura(
             id_captura_retroactiva, "rechazada", id_usuario_rechaza, ahora,
-            motivo_rechazo=motivo_rechazo, conexion=conexion,
+            motivo_rechazo=motivo_rechazo,
+            empalme_detectado=captura["empalme_detectado"], descripcion_empalme=captura["descripcion_empalme"],
+            conexion=conexion,
         )
         insertar_auditoria(
             id_usuario_rechaza, "Captura retroactiva rechazada", "captura_retroactiva",

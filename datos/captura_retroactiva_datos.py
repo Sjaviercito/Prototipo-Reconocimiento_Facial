@@ -20,6 +20,8 @@ def insertar_captura_retroactiva(
     fecha_entrada_original: str | None = None,
     hora_entrada_original: str | None = None,
     id_usuario_atendio: int | None = None,
+    empalme_detectado: int = 0,
+    descripcion_empalme: str | None = None,
     conexion: sqlite3.Connection | None = None,
 ) -> int:
     propia = conexion is None
@@ -32,13 +34,13 @@ def insertar_captura_retroactiva(
                 tipo_captura, id_persona, id_asunto, fecha_visita, hora_entrada, hora_salida,
                 id_visita_a_cerrar, id_visita_a_corregir, fecha_entrada_original, hora_entrada_original,
                 id_site, id_usuario_atendio, id_usuario_captura, fecha_hora_captura,
-                motivo, detalle, ruta_hoja
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                motivo, detalle, ruta_hoja, empalme_detectado, descripcion_empalme
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 tipo_captura, id_persona, id_asunto, fecha_visita, hora_entrada, hora_salida,
                 id_visita_a_cerrar, id_visita_a_corregir, fecha_entrada_original, hora_entrada_original,
                 id_site, id_usuario_atendio, id_usuario_captura, fecha_hora_captura,
-                motivo, detalle, ruta_hoja
+                motivo, detalle, ruta_hoja, empalme_detectado, descripcion_empalme
             ))
         if propia:
             conexion.commit()
@@ -102,6 +104,8 @@ def actualizar_resolucion_captura(
     fecha_hora_resolucion: str,
     motivo_rechazo: str | None = None,
     sin_firma_reglamento: int | None = None,
+    empalme_detectado: int = 0,
+    descripcion_empalme: str | None = None,
     conexion: sqlite3.Connection | None = None,
 ) -> int:
     propia = conexion is None
@@ -115,10 +119,13 @@ def actualizar_resolucion_captura(
                 id_usuario_resolucion = ?,
                 fecha_hora_resolucion = ?,
                 motivo_rechazo = ?,
-                sin_firma_reglamento = ?
+                sin_firma_reglamento = ?,
+                empalme_detectado = ?,
+                descripcion_empalme = ?
             WHERE id_captura_retroactiva = ?""",
                     (estado, id_usuario_resolucion, fecha_hora_resolucion,
-                     motivo_rechazo, sin_firma_reglamento, id_captura_retroactiva))
+                     motivo_rechazo, sin_firma_reglamento, empalme_detectado, descripcion_empalme,
+                     id_captura_retroactiva))
         if propia:
             conexion.commit()
         return cursor.rowcount
@@ -127,25 +134,26 @@ def actualizar_resolucion_captura(
             conexion.close()
 
 
-def existe_captura_pendiente_empalmada(id_persona: int, fecha: str, hora_entrada: str, hora_salida: str, excluir_id: int | None = None) -> bool:
-    """Decisión 5: no empalmarse con otra captura PENDIENTE (visita_completa)
-    de la misma persona."""
+def obtener_capturas_pendientes_empalmadas(id_persona: int, fecha: str, hora_entrada: str, hora_salida: str, excluir_id: int | None = None) -> list[sqlite3.Row]:
+    """Contrato 03b (corrección): otras capturas PENDIENTES de tipo
+    visita_completa de la misma persona cuyo horario propuesto se empalma
+    con [hora_entrada, hora_salida) — para el aviso, ya no bloquea."""
     conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
         inicio_nuevo = f"{fecha} {hora_entrada}"
         fin_nuevo = f"{fecha} {hora_salida}"
         cursor.execute("""
-            SELECT 1 FROM captura_retroactiva
+            SELECT * FROM captura_retroactiva
             WHERE tipo_captura = 'visita_completa'
               AND estado = 'pendiente'
               AND id_persona = ?
               AND (? IS NULL OR id_captura_retroactiva != ?)
               AND (fecha_visita || ' ' || hora_entrada) < ?
               AND (fecha_visita || ' ' || hora_salida) > ?
-            LIMIT 1
+            ORDER BY fecha_visita, hora_entrada
         """, (id_persona, excluir_id, excluir_id, fin_nuevo, inicio_nuevo))
-        return cursor.fetchone() is not None
+        return cursor.fetchall()
     finally:
         conexion.close()
 
