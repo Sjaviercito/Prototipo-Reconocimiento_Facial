@@ -43,7 +43,7 @@ from logica.gestion_operadores import validar_pin_unico
 from vision.login_operador import login_operador_web, verificar_cierre_operador
 from vision.reconocimiento_visitante import reconocer_visitante_web
 from vision.reconocimiento import capturar_frame
-from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar
+from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar, validar_motivo_manual
 from logica.gestion_reglamento import persona_puede_entrar, regenerar_token, obtener_o_generar_token_firma
 from datos.firma_datos import obtener_firma_por_token, actualizar_ruta_firma
 from utils.generar_acuse import generar_acuse_firmado
@@ -551,6 +551,13 @@ def procesar_visita_manual(
 
     motivo_manual = motivo or None
     detalle_manual = detalle or None
+
+    # validar el motivo ANTES de escribir la foto a disco: un motivo inválido
+    # no debe dejar evidencia huérfana (ni en ENTRADAS_DIR ni en SALIDAS_DIR)
+    try:
+        validar_motivo_manual(motivo_manual, detalle_manual)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     nombre_foto = f"visita_{id_persona}_{timestamp}.jpg"

@@ -192,3 +192,34 @@ def test_procesar_visita_manual_503_si_la_camara_no_captura(base_temporal, monke
     )
 
     assert respuesta.status_code == 503
+
+
+def test_procesar_visita_manual_motivo_invalido_no_escribe_evidencia(base_temporal, monkeypatch):
+    # integridad de evidencia: un motivo inválido no debe dejar ninguna foto
+    # huérfana en disco. Se mockea el reglamento como ya aceptado (igual que
+    # test_procesar_visita_manual_entrada_ok) para que el único motivo por el
+    # que podría llegar a tronar sea el motivo inválido, no la falta de
+    # reglamento — si la validación no corriera antes del cv2.imwrite, esta
+    # entrada SÍ habría escrito la foto antes de que registrar_entrada
+    # rechazara el motivo.
+    monkeypatch.setattr(
+        "api.main.capturar_frame",
+        lambda: {"ok": True, "frame": np.zeros((2, 2, 3))},
+    )
+    llamadas_imwrite = []
+    monkeypatch.setattr("api.main.cv2.imwrite", lambda *a, **k: llamadas_imwrite.append(a))
+    monkeypatch.setattr(
+        gestion_reglamento, "obtener_reglamento_vigente",
+        lambda: {"id_reglamento": 1, "nombre_version_reglamento": "v1"},
+    )
+    monkeypatch.setattr(
+        gestion_reglamento, "obtener_firma", lambda id_p, id_r: {"id_firma": 1}
+    )
+
+    respuesta = client.post(
+        "/gestionar-visita/manual",
+        data={"id_operador": 1, "id_persona": 1, "motivo": "Motivo que no existe en la lista", "id_asunto": 1},
+    )
+
+    assert respuesta.status_code == 400
+    assert llamadas_imwrite == []

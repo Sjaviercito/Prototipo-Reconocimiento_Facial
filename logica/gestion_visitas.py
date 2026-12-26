@@ -9,7 +9,7 @@ from dominio import DatosVisita, MOTIVOS_MANUAL, MOTIVO_OTRO
 from config import SITE_ACTUAL
 
 
-def _validar_motivo_manual(motivo: str | None, detalle: str | None) -> None:
+def validar_motivo_manual(motivo: str | None, detalle: str | None) -> None:
     """Decisión 3 del contrato 03: motivo obligatorio y de la lista fija;
     con 'Otro', detalle obligatorio (mínimo 5 caracteres sin contar espacios).
     Con los demás motivos el detalle es opcional."""
@@ -33,7 +33,7 @@ def registrar_entrada(
     detalle_manual: str | None = None,
 ) -> int:
     if tipo_entrada_visita == "manual":
-        _validar_motivo_manual(motivo_manual, detalle_manual)
+        validar_motivo_manual(motivo_manual, detalle_manual)
     if obtener_asunto(id_asunto) is None:
         raise ValueError("El asunto no existe")
     if tiene_visita_abierta(id_persona):
@@ -80,7 +80,7 @@ def registrar_salida(
     detalle_manual: str | None = None,
 ) -> int:
     if tipo_salida_visita == "manual":
-        _validar_motivo_manual(motivo_manual, detalle_manual)
+        validar_motivo_manual(motivo_manual, detalle_manual)
     if not tiene_visita_abierta(id_persona):
         raise ValueError("No se puede registrar salida. La persona no tiene visita abierta")
 
