@@ -12,6 +12,10 @@ async function iniciar() {
             cargarMotivosRetroactiva(), cargarPersonasAdentro(), cargarVisitasParaCorreccion(),
         ]);
         await cargarMisCapturas();
+    } else if (rolActual === 'admin') {
+        document.getElementById('seccion-admin').style.display = 'block';
+        await cargarPendientesAdmin();
+        await cargarHistorialAdmin();
     }
 }
 
@@ -302,6 +306,90 @@ async function cargarMisCapturas() {
     }
 }
 
+// --- Vista admin ---
+async function cargarPendientesAdmin() {
+    const datos = await obtenerJSON('/capturas-retroactivas/lista?estado=pendiente');
+    const tbody = document.getElementById('tabla-pendientes');
+    tbody.innerHTML = '';
+    for (const captura of datos.capturas) {
+        const fila = document.createElement('tr');
+        const fechaHora = captura.fecha_visita ? `${captura.fecha_visita} ${captura.hora_entrada || ''}` : '—';
+        fila.innerHTML = `
+            <td>${captura.id_captura_retroactiva}</td>
+            <td>${captura.tipo_captura}</td>
+            <td>${captura.nombre_persona || '—'}</td>
+            <td>${fechaHora}</td>
+            <td>${captura.nombre_usuario_captura || '—'}</td>
+            <td><button type="button" onclick="verHoja(${captura.id_captura_retroactiva})">Ver hoja</button></td>
+            <td>
+                <button type="button" onclick="aprobarCapturaAdmin(${captura.id_captura_retroactiva})">Aprobar</button>
+                <button type="button" onclick="rechazarCapturaAdmin(${captura.id_captura_retroactiva})">Rechazar</button>
+            </td>
+        `;
+        tbody.appendChild(fila);
+    }
+}
+
+async function cargarHistorialAdmin() {
+    const estado = document.getElementById('filtro-historial').value;
+    const datos = await obtenerJSON(`/capturas-retroactivas/lista?estado=${estado}`);
+    const tbody = document.getElementById('tabla-historial');
+    tbody.innerHTML = '';
+    for (const captura of datos.capturas) {
+        const fila = document.createElement('tr');
+        fila.innerHTML = `
+            <td>${captura.id_captura_retroactiva}</td>
+            <td>${captura.tipo_captura}</td>
+            <td>${captura.nombre_persona || '—'}</td>
+            <td>${captura.estado}</td>
+            <td>${captura.id_usuario_resolucion || '—'}</td>
+            <td>${captura.motivo_rechazo || '—'}</td>
+        `;
+        tbody.appendChild(fila);
+    }
+}
+
+async function aprobarCapturaAdmin(idCaptura) {
+    const respuesta = await fetch(`/capturas-retroactivas/${idCaptura}/aprobar`, {
+        method: 'POST',
+        headers: cabeceraAuth(),
+    });
+    if (respuesta.status === 401) {
+        manejarNoAutorizado();
+        return;
+    }
+    const datos = await respuesta.json();
+    if (respuesta.ok) {
+        alert(`Aprobada. Visita #${datos.id_visita}`);
+        await Promise.all([cargarPendientesAdmin(), cargarHistorialAdmin()]);
+    } else {
+        alert(datos.detail || 'No se pudo aprobar');
+    }
+}
+
+async function rechazarCapturaAdmin(idCaptura) {
+    const motivoRechazo = prompt('Motivo del rechazo (mínimo 5 caracteres):');
+    if (motivoRechazo === null) return;
+
+    const formData = new FormData();
+    formData.append('motivo_rechazo', motivoRechazo);
+    const respuesta = await fetch(`/capturas-retroactivas/${idCaptura}/rechazar`, {
+        method: 'POST',
+        headers: cabeceraAuth(),
+        body: formData,
+    });
+    if (respuesta.status === 401) {
+        manejarNoAutorizado();
+        return;
+    }
+    const datos = await respuesta.json();
+    if (respuesta.ok) {
+        await Promise.all([cargarPendientesAdmin(), cargarHistorialAdmin()]);
+    } else {
+        alert(datos.detail || 'No se pudo rechazar');
+    }
+}
+
 document.getElementById('select-tipo-captura').addEventListener('change', mostrarFormularioSegunTipo);
 document.getElementById('vc-buscar-persona').addEventListener('input', filtrarPersonasVC);
 document.getElementById('correccion-visita').addEventListener('change', mostrarHoraActualCorreccion);
@@ -310,5 +398,8 @@ window.enviarVisitaCompleta = enviarVisitaCompleta;
 window.enviarCierre = enviarCierre;
 window.enviarCorreccion = enviarCorreccion;
 window.verHoja = verHoja;
+window.aprobarCapturaAdmin = aprobarCapturaAdmin;
+window.rechazarCapturaAdmin = rechazarCapturaAdmin;
+window.cargarHistorialAdmin = cargarHistorialAdmin;
 
 iniciar();
