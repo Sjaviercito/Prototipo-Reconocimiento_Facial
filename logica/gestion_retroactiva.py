@@ -3,20 +3,28 @@ from datetime import datetime
 from config import SITE_ACTUAL, PLAZO_CAPTURA_RETROACTIVA_DIAS
 from datos.asunto_datos import obtener_asunto
 from datos.auditoria_datos import insertar_auditoria
+from datos.autorizador_datos import obtener_autorizador
 from datos.captura_retroactiva_datos import (
+    actualizar_resolucion_captura,
     existe_captura_pendiente_empalmada,
     existe_captura_pendiente_para_visita,
     insertar_captura_retroactiva,
+    obtener_captura,
 )
+from datos.conexion import obtener_conexion
 from datos.persona_datos import obtener_persona
 from datos.site_datos import obtener_o_crear_site_actual
 from datos.visita_datos import (
+    actualizar_entrada_visita,
+    cerrar_visita,
     existe_empalme_visita,
+    insertar_visita,
     obtener_ultima_visita_cerrada_antes_de,
     obtener_visita,
     tiene_visita_abierta,
 )
-from dominio import MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
+from dominio import DatosVisita, MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
+from logica.gestion_reglamento import persona_puede_entrar
 
 
 class CapturaNoPendienteError(Exception):
@@ -193,9 +201,7 @@ def registrar_captura(
     id_visita_a_corregir: int | None = None,
 ) -> int:
     """Decisiones 1-3: solo valida y guarda la solicitud; no toca `visita`
-    hasta que se aprueba (decisión 2).
-
-    Soporta los tres tipos (decisión 6c: TIPOS_CAPTURA_RETROACTIVA)."""
+    hasta que se aprueba (decisión 2)."""
     if tipo_captura not in TIPOS_CAPTURA_RETROACTIVA:
         raise ValueError("Tipo de captura no válido")
 
@@ -240,3 +246,145 @@ def registrar_captura(
 
     insertar_auditoria(id_usuario_captura, "Captura retroactiva registrada", "captura_retroactiva", id_captura)
     return id_captura
+
+
+def _aprobar_visita_completa(captura, id_usuario_aprueba: int, ahora: str, conexion) -> dict:
+    hora_entrada, hora_salida = validar_captura_visita_completa(
+        captura["id_persona"], captura["id_asunto"], captura["fecha_visita"],
+        captura["hora_entrada"], captura["hora_salida"], captura["motivo"], captura["detalle"],
+        excluir_captura_id=captura["id_captura_retroactiva"],
+    )
+    persona = obtener_persona(captura["id_persona"])
+    autorizador = obtener_autorizador(persona["id_autorizador"])
+    verificacion = persona_puede_entrar(captura["id_persona"])
+    sin_firma_reglamento = 0 if verificacion["estado"] == "acepto" else 1
+
+    visita = DatosVisita(
+        id_persona=captura["id_persona"],
+        id_usuario_entrada=captura["id_usuario_atendio"],
+        id_autorizador=persona["id_autorizador"],
+        fecha=captura["fecha_visita"],
+        hora_entrada=hora_entrada,
+        fotografia_entrada=captura["ruta_hoja"],
+        tipo_entrada="retroactiva",
+        autorizador=autorizador["nombre_autorizador"],
+        id_asunto=captura["id_asunto"],
+        id_site=captura["id_site"],
+        fecha_hora_registro=ahora,
+    )
+    id_visita = insertar_visita(visita, id_captura_retroactiva=captura["id_captura_retroactiva"], conexion=conexion)
+    cerrar_visita(
+        id_visita, hora_salida, captura["ruta_hoja"], captura["id_usuario_atendio"],
+        tipo_salida_visita="retroactiva", id_captura_retroactiva=captura["id_captura_retroactiva"], conexion=conexion,
+    )
+    actualizar_resolucion_captura(
+        captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora,
+        sin_firma_reglamento=sin_firma_reglamento, conexion=conexion,
+    )
+    return {"id_visita": id_visita}
+
+
+def _aprobar_cierre(captura, id_usuario_aprueba: int, ahora: str, conexion) -> dict:
+    hora_salida = validar_captura_cierre(
+        captura["id_visita_a_cerrar"], captura["hora_salida"], captura["motivo"], captura["detalle"],
+        excluir_captura_id=captura["id_captura_retroactiva"],
+    )
+    filas = cerrar_visita(
+        captura["id_visita_a_cerrar"], hora_salida, captura["ruta_hoja"], captura["id_usuario_atendio"],
+        tipo_salida_visita="retroactiva", id_captura_retroactiva=captura["id_captura_retroactiva"], conexion=conexion,
+    )
+    if filas != 1:
+        raise CapturaNoPendienteError("Esa visita ya no se pudo cerrar")
+    actualizar_resolucion_captura(
+        captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora, conexion=conexion,
+    )
+    return {"id_visita": captura["id_visita_a_cerrar"]}
+
+
+def _aprobar_correccion(captura, id_usuario_aprueba: int, ahora: str, conexion) -> dict:
+    hora_entrada_nueva = validar_captura_correccion(
+        captura["id_visita_a_corregir"], captura["fecha_visita"], captura["hora_entrada"],
+        captura["motivo"], captura["detalle"], excluir_captura_id=captura["id_captura_retroactiva"],
+    )
+    actualizar_entrada_visita(
+        captura["id_visita_a_corregir"], captura["fecha_visita"], hora_entrada_nueva,
+        captura["id_captura_retroactiva"], conexion=conexion,
+    )
+    actualizar_resolucion_captura(
+        captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora, conexion=conexion,
+    )
+    return {"id_visita": captura["id_visita_a_corregir"]}
+
+
+_APROBADORES_POR_TIPO = {
+    "visita_completa": _aprobar_visita_completa,
+    "cierre": _aprobar_cierre,
+    "correccion_entrada": _aprobar_correccion,
+}
+
+
+def aprobar_captura(id_captura_retroactiva: int, id_usuario_aprueba: int) -> dict:
+    """Decisiones 1, 5, 6b, 6c y 12. Atómica: insertar/actualizar la visita,
+    actualizar la captura y escribir la auditoría van en una sola
+    transacción (mismo patrón que registrar_persona)."""
+    captura = obtener_captura(id_captura_retroactiva)
+    if captura is None:
+        raise ValueError("La captura no existe")
+    if captura["estado"] != "pendiente":
+        raise CapturaNoPendienteError("Esa captura ya fue resuelta")
+    if captura["id_usuario_captura"] == id_usuario_aprueba:
+        raise PermissionError("Nadie puede aprobar su propia captura")
+
+    aprobador = _APROBADORES_POR_TIPO[captura["tipo_captura"]]
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conexion = obtener_conexion()
+    try:
+        resultado = aprobador(captura, id_usuario_aprueba, ahora, conexion)
+        # decisión 12: la aprobación también deja constancia del id de la
+        # visita creada/tocada; auditoria no tiene un campo libre para eso,
+        # así que se incluye en el texto de la acción.
+        accion = f"Captura retroactiva aprobada (visita {resultado['id_visita']})"
+        insertar_auditoria(
+            id_usuario_aprueba, accion, "captura_retroactiva",
+            id_captura_retroactiva, conexion=conexion,
+        )
+        conexion.commit()
+        return resultado
+    except Exception:
+        conexion.rollback()
+        raise
+    finally:
+        conexion.close()
+
+
+def rechazar_captura(id_captura_retroactiva: int, id_usuario_rechaza: int, motivo_rechazo: str | None) -> None:
+    """Decisión 10: motivo obligatorio, mínimo 5 caracteres sin contar
+    espacios. Una captura rechazada no se edita ni se borra."""
+    motivo_sin_espacios = "".join((motivo_rechazo or "").split())
+    if len(motivo_sin_espacios) < 5:
+        raise ValueError("El motivo de rechazo es obligatorio (mínimo 5 caracteres)")
+
+    captura = obtener_captura(id_captura_retroactiva)
+    if captura is None:
+        raise ValueError("La captura no existe")
+    if captura["estado"] != "pendiente":
+        raise CapturaNoPendienteError("Esa captura ya fue resuelta")
+
+    conexion = obtener_conexion()
+    try:
+        ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        actualizar_resolucion_captura(
+            id_captura_retroactiva, "rechazada", id_usuario_rechaza, ahora,
+            motivo_rechazo=motivo_rechazo, conexion=conexion,
+        )
+        insertar_auditoria(
+            id_usuario_rechaza, "Captura retroactiva rechazada", "captura_retroactiva",
+            id_captura_retroactiva, conexion=conexion,
+        )
+        conexion.commit()
+    except Exception:
+        conexion.rollback()
+        raise
+    finally:
+        conexion.close()
