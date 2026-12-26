@@ -1,6 +1,7 @@
 let idOperador = null;
 let contador = null;
 let guardarId = null;
+let personasManualCache = [];
 async function loginOperador() {
     const pin = document.getElementById('pin').value.trim();
     if (!pin) { alert('Escribe el PIN'); return; }
@@ -191,10 +192,143 @@ function contadorFichajes(){
         contador = 5;
     }
 }
+
+// --- Registro manual (contrato 03): plan B cuando no reconoce la cara ---
+
+async function mostrarFormularioManual() {
+    // decisión 11: pausar el polling mientras se usa el formulario manual,
+    // para que nunca haya dos capturas peleando por la cámara
+    if (guardarId) {
+        clearInterval(guardarId);
+        guardarId = null;
+    }
+    document.getElementById('resultado-manual').textContent = '';
+    document.getElementById('buscar-persona-manual').value = '';
+    document.getElementById('detalle-manual').value = '';
+    document.getElementById('form-manual').style.display = 'block';
+    await cargarPersonasManual();
+    await cargarMotivosManual();
+}
+
+async function cargarPersonasManual() {
+    const respuesta = await fetch('/personas', {
+        headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (respuesta.status === 401) {
+        manejarNoAutorizado();
+        return;
+    }
+    const datos = await respuesta.json();
+    personasManualCache = datos.personas;
+    renderizarPersonasManual(personasManualCache);
+}
+
+function renderizarPersonasManual(lista) {
+    const select = document.getElementById('select-persona-manual');
+    select.innerHTML = '';
+    for (const persona of lista) {
+        const opcion = document.createElement('option');
+        opcion.value = persona.id_persona;
+        opcion.textContent = `${persona.nombre_persona} (${persona.organizacion || persona.tipo_persona})`;
+        select.appendChild(opcion);
+    }
+}
+
+function filtrarPersonasManual() {
+    const texto = document.getElementById('buscar-persona-manual').value.trim().toLowerCase();
+    const filtradas = personasManualCache.filter(
+        p => p.nombre_persona.toLowerCase().includes(texto)
+    );
+    renderizarPersonasManual(filtradas);
+}
+
+async function cargarMotivosManual() {
+    const respuesta = await fetch('/motivos-manual', {
+        headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (respuesta.status === 401) {
+        manejarNoAutorizado();
+        return;
+    }
+    const datos = await respuesta.json();
+    const select = document.getElementById('select-motivo-manual');
+    select.innerHTML = '';
+    for (const motivo of datos.motivos) {
+        const opcion = document.createElement('option');
+        opcion.value = motivo;
+        opcion.textContent = motivo;
+        select.appendChild(opcion);
+    }
+}
+
+async function registrarManual() {
+    const idPersona = document.getElementById('select-persona-manual').value;
+    const motivo = document.getElementById('select-motivo-manual').value;
+    const detalle = document.getElementById('detalle-manual').value.trim();
+    const idAsunto = document.getElementById('select-asunto').value;
+    const resultadoManual = document.getElementById('resultado-manual');
+
+    if (!idPersona) { resultadoManual.textContent = 'Elige a la persona.'; return; }
+    if (!motivo) { resultadoManual.textContent = 'Elige un motivo.'; return; }
+    if (motivo === 'Otro' && detalle.replace(/\s/g, '').length < 5) {
+        resultadoManual.textContent = "Con el motivo \"Otro\" el detalle es obligatorio (mínimo 5 caracteres).";
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append('id_operador', idOperador);
+    formData.append('id_persona', idPersona);
+    formData.append('motivo', motivo);
+    formData.append('detalle', detalle);
+    formData.append('id_asunto', idAsunto);
+
+    const respuesta = await fetch('/gestionar-visita/manual', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token },
+        body: formData
+    });
+    if (respuesta.status === 401) {
+        manejarNoAutorizado();
+        return;
+    }
+
+    const datos = await respuesta.json();
+    if (!respuesta.ok) {
+        if (datos.detail && datos.detail.token) {
+            window.open(`/ver-qr/${datos.detail.token}`, '_blank');
+            return;
+        }
+        resultadoManual.textContent = datos.detail || 'Error al registrar el fichaje manual';
+        return;
+    }
+
+    // mismo lugar que el resultado del facial, marcado como manual
+    document.getElementById('resultado').textContent =
+        `${datos.tipo.toUpperCase()} MANUAL: ${datos.nombre} (visita ${datos.id_visita})`;
+    cerrarFormularioManual();
+}
+
+function cancelarManual() {
+    cerrarFormularioManual();
+}
+
+function cerrarFormularioManual() {
+    document.getElementById('form-manual').style.display = 'none';
+    document.getElementById('buscar-persona-manual').value = '';
+    document.getElementById('detalle-manual').value = '';
+    document.getElementById('resultado-manual').textContent = '';
+    // decisión 11: reanudar el polling al terminar o cancelar
+    iniciarPollingSiHayAsunto();
+}
+
 document.getElementById('select-asunto').addEventListener('change', iniciarPollingSiHayAsunto);
+document.getElementById('buscar-persona-manual').addEventListener('input', filtrarPersonasManual);
 
 window.loginOperador = loginOperador;
 window.ficharVisitante = ficharVisitante;
 window.cerrarSesion = cerrarSesion;
 window.mostrarNuevoAsunto = mostrarNuevoAsunto;
 window.agregarAsunto = agregarAsunto;
+window.mostrarFormularioManual = mostrarFormularioManual;
+window.registrarManual = registrarManual;
+window.cancelarManual = cancelarManual;
