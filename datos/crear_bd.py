@@ -140,6 +140,11 @@ def crear_tablas():
             motivo_rechazo TEXT,
             sin_firma_reglamento INTEGER,
 
+            -- contrato 03b (corrección): aviso de empalme para visita_completa,
+            -- no bloquea capturar ni aprobar; se recalcula al aprobar
+            empalme_detectado INTEGER NOT NULL DEFAULT 0,
+            descripcion_empalme TEXT,
+
             FOREIGN KEY (id_persona) REFERENCES persona(id_persona),
             FOREIGN KEY (id_asunto) REFERENCES asunto(id_asunto),
             FOREIGN KEY (id_site) REFERENCES site(id_site),
