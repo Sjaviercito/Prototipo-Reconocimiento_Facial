@@ -122,3 +122,71 @@ def test_captura_tipo_no_permitido_da_error(base_temporal):
         registrar_captura(
             tipo_captura="algo_raro", id_usuario_captura=1, motivo="Sistema caído", ruta_hoja="hoja1.jpg",
         )
+
+
+# --- cierre ---
+
+def backdatear_visita(id_visita: int, fecha: str, hora_entrada: str = "08:00:00") -> None:
+    """Las pruebas de 'cierre' necesitan una visita de hace días (no
+    'ahora mismo'), para que una hora de salida de hoy no quede en el
+    futuro respecto a la entrada real."""
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
+    cursor.execute(
+        "UPDATE visita SET fecha_visita = ?, hora_entrada_visita = ? WHERE id_visita = ?",
+        (fecha, hora_entrada, id_visita),
+    )
+    conexion.commit()
+    conexion.close()
+
+
+def test_captura_cierre_queda_pendiente(base_temporal):
+    id_visita = registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    backdatear_visita(id_visita, hace(2))
+    id_captura = registrar_captura(
+        tipo_captura="cierre", id_usuario_captura=1, motivo="Sin energía eléctrica",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_visita_a_cerrar=id_visita, hora_salida="23:00",
+    )
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
+    cursor.execute("SELECT estado, hora_salida FROM captura_retroactiva WHERE id_captura_retroactiva = ?", (id_captura,))
+    fila = cursor.fetchone()
+    conexion.close()
+    assert fila["estado"] == "pendiente"
+    assert fila["hora_salida"] == "23:00:00"
+
+
+def test_cierre_salida_antes_que_entrada_da_error(base_temporal):
+    registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    with pytest.raises(ValueError):
+        registrar_captura(
+            tipo_captura="cierre", id_usuario_captura=1, motivo="Sin energía eléctrica",
+            ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+            id_visita_a_cerrar=1, hora_salida="00:00:01",
+        )
+
+
+def test_cierre_de_visita_que_no_existe_da_error(base_temporal):
+    with pytest.raises(ValueError):
+        registrar_captura(
+            tipo_captura="cierre", id_usuario_captura=1, motivo="Sin energía eléctrica",
+            ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+            id_visita_a_cerrar=999, hora_salida="10:00",
+        )
+
+
+def test_cierre_dos_capturas_pendientes_para_la_misma_visita_da_error(base_temporal):
+    id_visita = registrar_entrada(id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="facial", id_asunto=1)
+    backdatear_visita(id_visita, hace(2))
+    registrar_captura(
+        tipo_captura="cierre", id_usuario_captura=1, motivo="Sin energía eléctrica",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_visita_a_cerrar=id_visita, hora_salida="22:00",
+    )
+    with pytest.raises(ValueError):
+        registrar_captura(
+            tipo_captura="cierre", id_usuario_captura=2, motivo="Falla de red",
+            ruta_hoja="hoja2.jpg", id_usuario_atendio=1,
+            id_visita_a_cerrar=id_visita, hora_salida="23:00",
+        )

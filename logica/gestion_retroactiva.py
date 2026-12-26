@@ -5,12 +5,19 @@ from datos.asunto_datos import obtener_asunto
 from datos.auditoria_datos import insertar_auditoria
 from datos.captura_retroactiva_datos import (
     existe_captura_pendiente_empalmada,
+    existe_captura_pendiente_para_visita,
     insertar_captura_retroactiva,
 )
 from datos.persona_datos import obtener_persona
 from datos.site_datos import obtener_o_crear_site_actual
-from datos.visita_datos import existe_empalme_visita, tiene_visita_abierta
+from datos.visita_datos import existe_empalme_visita, obtener_visita, tiene_visita_abierta
 from dominio import MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
+
+
+class CapturaNoPendienteError(Exception):
+    """La captura ya no está pendiente, o la visita que referencia ya se
+    resolvió por otro medio. Es un conflicto de estado (409), no un error
+    de validación de los datos enviados (400)."""
 
 
 def validar_motivo_retroactiva(motivo: str | None, detalle: str | None) -> None:
@@ -94,6 +101,35 @@ def validar_captura_visita_completa(
     return hora_entrada, hora_salida
 
 
+def validar_captura_cierre(
+    id_visita_a_cerrar: int,
+    hora_salida: str,
+    motivo: str,
+    detalle: str | None,
+    excluir_captura_id: int | None = None,
+) -> str:
+    """Decisión 6b. Regresa hora_salida ya normalizada."""
+    validar_motivo_retroactiva(motivo, detalle)
+    visita = obtener_visita(id_visita_a_cerrar)
+    if visita is None:
+        raise ValueError("La visita no existe")
+    if visita["hora_salida_visita"] is not None:
+        raise CapturaNoPendienteError("Esa visita ya se cerró por otro medio")
+    if not _dentro_del_plazo(visita["fecha_visita"]):
+        raise ValueError(f"La visita debe ser de los últimos {PLAZO_CAPTURA_RETROACTIVA_DIAS} días")
+
+    hora_salida = _normalizar_hora(hora_salida)
+    if hora_salida <= visita["hora_entrada_visita"]:
+        raise ValueError("La hora de salida debe ser posterior a la de entrada")
+    if _parsear_momento(visita["fecha_visita"], hora_salida) > datetime.now():
+        raise ValueError("La hora de salida no puede ser futura")
+
+    if existe_captura_pendiente_para_visita(id_visita_a_cerrar, "id_visita_a_cerrar", excluir_id=excluir_captura_id):
+        raise ValueError("Ya hay una captura pendiente para cerrar esta visita")
+
+    return hora_salida
+
+
 def registrar_captura(
     tipo_captura: str,
     id_usuario_captura: int,
@@ -112,30 +148,39 @@ def registrar_captura(
     """Decisiones 1-3: solo valida y guarda la solicitud; no toca `visita`
     hasta que se aprueba (decisión 2).
 
-    Por ahora solo soporta 'visita_completa'; 'cierre' y
-    'correccion_entrada' se agregan en los commits siguientes."""
+    Por ahora soporta 'visita_completa' y 'cierre'; 'correccion_entrada'
+    se agrega en el siguiente commit."""
     if tipo_captura not in TIPOS_CAPTURA_RETROACTIVA:
         raise ValueError("Tipo de captura no válido")
 
     id_site = obtener_o_crear_site_actual(SITE_ACTUAL)
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    if tipo_captura != "visita_completa":
+    if tipo_captura == "visita_completa":
+        if id_usuario_atendio is None:
+            raise ValueError("El operador que atendió es obligatorio")
+        if hora_salida is None:
+            raise ValueError("La hora de salida es obligatoria para una visita completa")
+        hora_entrada, hora_salida = validar_captura_visita_completa(
+            id_persona, id_asunto, fecha_visita, hora_entrada, hora_salida, motivo, detalle
+        )
+        id_captura = insertar_captura_retroactiva(
+            tipo_captura="visita_completa", id_site=id_site, id_usuario_captura=id_usuario_captura,
+            fecha_hora_captura=ahora, motivo=motivo, ruta_hoja=ruta_hoja, detalle=detalle,
+            id_persona=id_persona, id_asunto=id_asunto, fecha_visita=fecha_visita,
+            hora_entrada=hora_entrada, hora_salida=hora_salida, id_usuario_atendio=id_usuario_atendio,
+        )
+    elif tipo_captura == "cierre":
+        if id_usuario_atendio is None:
+            raise ValueError("El operador que atendió es obligatorio")
+        hora_salida = validar_captura_cierre(id_visita_a_cerrar, hora_salida, motivo, detalle)
+        id_captura = insertar_captura_retroactiva(
+            tipo_captura="cierre", id_site=id_site, id_usuario_captura=id_usuario_captura,
+            fecha_hora_captura=ahora, motivo=motivo, ruta_hoja=ruta_hoja, detalle=detalle,
+            id_visita_a_cerrar=id_visita_a_cerrar, hora_salida=hora_salida, id_usuario_atendio=id_usuario_atendio,
+        )
+    else:
         raise ValueError("Tipo de captura no implementado todavía")
-
-    if id_usuario_atendio is None:
-        raise ValueError("El operador que atendió es obligatorio")
-    if hora_salida is None:
-        raise ValueError("La hora de salida es obligatoria para una visita completa")
-    hora_entrada, hora_salida = validar_captura_visita_completa(
-        id_persona, id_asunto, fecha_visita, hora_entrada, hora_salida, motivo, detalle
-    )
-    id_captura = insertar_captura_retroactiva(
-        tipo_captura="visita_completa", id_site=id_site, id_usuario_captura=id_usuario_captura,
-        fecha_hora_captura=ahora, motivo=motivo, ruta_hoja=ruta_hoja, detalle=detalle,
-        id_persona=id_persona, id_asunto=id_asunto, fecha_visita=fecha_visita,
-        hora_entrada=hora_entrada, hora_salida=hora_salida, id_usuario_atendio=id_usuario_atendio,
-    )
 
     insertar_auditoria(id_usuario_captura, "Captura retroactiva registrada", "captura_retroactiva", id_captura)
     return id_captura
