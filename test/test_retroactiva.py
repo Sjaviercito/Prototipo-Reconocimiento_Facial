@@ -326,6 +326,30 @@ def test_aprobar_algo_ya_resuelto_da_conflicto(base_temporal):
         aprobar_captura(id_captura, id_usuario_aprueba=3)
 
 
+def test_aprobar_con_lectura_obsoleta_de_estado_no_duplica_la_visita(base_temporal, monkeypatch):
+    # actualizar_resolucion_captura exige estado = 'pendiente' en el WHERE:
+    # aquí se simula que aprobar_captura lee un snapshot obsoleto (como si
+    # otra resolución ya hubiera corrido justo antes) para probar que ese
+    # WHERE, no solo el chequeo inicial, es lo que evita la segunda visita.
+    id_captura = registrar_captura(
+        tipo_captura="visita_completa", id_usuario_captura=1, motivo="Sistema caído",
+        ruta_hoja="hoja1.jpg", id_usuario_atendio=2,
+        id_persona=1, id_asunto=1, fecha_visita=hace(2), hora_entrada="08:00", hora_salida="10:00",
+    )
+    captura_obsoleta = dict(obtener_captura(id_captura))
+    monkeypatch.setattr(gr, "obtener_captura", lambda _id: captura_obsoleta)
+
+    aprobar_captura(id_captura, id_usuario_aprueba=3)
+    with pytest.raises(CapturaNoPendienteError):
+        aprobar_captura(id_captura, id_usuario_aprueba=3)
+
+    conexion = obtener_conexion()
+    cursor = conexion.cursor()
+    cursor.execute("SELECT COUNT(*) AS total FROM visita WHERE id_persona = 1")
+    assert cursor.fetchone()["total"] == 1  # no se duplicó
+    conexion.close()
+
+
 def test_revalidacion_del_plazo_al_aprobar(base_temporal, monkeypatch):
     # se captura hace 6 días (dentro del plazo)...
     id_captura = registrar_captura(

@@ -108,6 +108,10 @@ def actualizar_resolucion_captura(
     descripcion_empalme: str | None = None,
     conexion: sqlite3.Connection | None = None,
 ) -> int:
+    """El WHERE exige estado = 'pendiente': si otra resolución ya corrió
+    primero (aprobar dos veces, o aprobar + rechazar casi a la vez), aquí
+    regresa 0 filas en vez de pisar la resolución anterior; quien llama debe
+    tratar 0 como conflicto (CapturaNoPendienteError)."""
     propia = conexion is None
     if propia:
         conexion = obtener_conexion()
@@ -122,7 +126,7 @@ def actualizar_resolucion_captura(
                 sin_firma_reglamento = ?,
                 empalme_detectado = ?,
                 descripcion_empalme = ?
-            WHERE id_captura_retroactiva = ?""",
+            WHERE id_captura_retroactiva = ? AND estado = 'pendiente'""",
                     (estado, id_usuario_resolucion, fecha_hora_resolucion,
                      motivo_rechazo, sin_firma_reglamento, empalme_detectado, descripcion_empalme,
                      id_captura_retroactiva))

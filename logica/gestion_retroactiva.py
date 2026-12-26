@@ -311,12 +311,14 @@ def _aprobar_visita_completa(captura, id_usuario_aprueba: int, ahora: str, conex
     )
     # el aviso de empalme se recalcula aquí: pudo cambiar desde que se
     # capturó (otra visita o captura ya no está, o apareció una nueva)
-    actualizar_resolucion_captura(
+    filas = actualizar_resolucion_captura(
         captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora,
         sin_firma_reglamento=sin_firma_reglamento,
         empalme_detectado=int(empalme_detectado), descripcion_empalme=descripcion_empalme,
         conexion=conexion,
     )
+    if filas != 1:
+        raise CapturaNoPendienteError("Esa captura ya no estaba pendiente")
     return {"id_visita": id_visita}
 
 
@@ -331,9 +333,11 @@ def _aprobar_cierre(captura, id_usuario_aprueba: int, ahora: str, conexion) -> d
     )
     if filas != 1:
         raise CapturaNoPendienteError("Esa visita ya no se pudo cerrar")
-    actualizar_resolucion_captura(
+    filas = actualizar_resolucion_captura(
         captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora, conexion=conexion,
     )
+    if filas != 1:
+        raise CapturaNoPendienteError("Esa captura ya no estaba pendiente")
     return {"id_visita": captura["id_visita_a_cerrar"]}
 
 
@@ -346,9 +350,11 @@ def _aprobar_correccion(captura, id_usuario_aprueba: int, ahora: str, conexion) 
         captura["id_visita_a_corregir"], captura["fecha_visita"], hora_entrada_nueva,
         captura["id_captura_retroactiva"], conexion=conexion,
     )
-    actualizar_resolucion_captura(
+    filas = actualizar_resolucion_captura(
         captura["id_captura_retroactiva"], "aprobada", id_usuario_aprueba, ahora, conexion=conexion,
     )
+    if filas != 1:
+        raise CapturaNoPendienteError("Esa captura ya no estaba pendiente")
     return {"id_visita": captura["id_visita_a_corregir"]}
 
 
@@ -413,12 +419,14 @@ def rechazar_captura(id_captura_retroactiva: int, id_usuario_rechaza: int, motiv
         # rechazar no recalcula el aviso de empalme (eso solo pasa al
         # aprobar); se conserva el que ya tenía la captura, para no perder
         # la evidencia de por qué se rechazó
-        actualizar_resolucion_captura(
+        filas = actualizar_resolucion_captura(
             id_captura_retroactiva, "rechazada", id_usuario_rechaza, ahora,
             motivo_rechazo=motivo_rechazo,
             empalme_detectado=captura["empalme_detectado"], descripcion_empalme=captura["descripcion_empalme"],
             conexion=conexion,
         )
+        if filas != 1:
+            raise CapturaNoPendienteError("Esa captura ya fue resuelta")
         insertar_auditoria(
             id_usuario_rechaza, "Captura retroactiva rechazada", "captura_retroactiva",
             id_captura_retroactiva, conexion=conexion,
