@@ -27,6 +27,12 @@ INE_DIR = os.path.join(DOCUMENTOS_DIR, "ine")
 REGLAMENTOS_DIR = os.path.join(DOCUMENTOS_DIR, "reglamentos")
 FIRMAS_DIR = os.path.join(EVIDENCIAS_DIR, "firmas")
 ACUSES_DIR = os.path.join(BASE_DIR, "acuses")
+HOJAS_PAPEL_DIR = os.path.join(DOCUMENTOS_DIR, "hojas_papel")
+
+# Contrato 03b: captura retroactiva (caídas del sistema)
+PLAZO_CAPTURA_RETROACTIVA_DIAS = 7
+TAMANO_MAXIMO_HOJA_BYTES = 10 * 1024 * 1024  # 10 MB
+EXTENSIONES_HOJA_PERMITIDAS = (".jpg", ".jpeg", ".png", ".pdf")
 
 os.makedirs(INE_DIR, exist_ok=True)
 os.makedirs(ENTRADAS_DIR, exist_ok=True)
@@ -34,3 +40,4 @@ os.makedirs(SALIDAS_DIR, exist_ok=True)
 os.makedirs(REGLAMENTOS_DIR, exist_ok=True)
 os.makedirs(ACUSES_DIR, exist_ok=True)
 os.makedirs(BD_DIR, exist_ok=True)
+os.makedirs(HOJAS_PAPEL_DIR, exist_ok=True)
