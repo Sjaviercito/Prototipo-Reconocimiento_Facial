@@ -11,6 +11,14 @@ client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
+def _hojas_papel_en_tmp(monkeypatch, tmp_path):
+    # igual que se mockea cv2.imwrite en los tests del fichaje facial/manual:
+    # las hojas de prueba no deben escribirse en el documentos/hojas_papel/
+    # real del proyecto.
+    monkeypatch.setattr("api.main.HOJAS_PAPEL_DIR", str(tmp_path))
+
+
+@pytest.fixture(autouse=True)
 def _restaurar_override_sesion():
     # sesion_como() reasigna app.dependency_overrides[verificar_sesion] por
     # prueba; se restaura al terminar para no dejarlo en un estado impredecible
@@ -75,8 +83,7 @@ def test_capturar_con_tipo_de_archivo_no_permitido_da_400(base_temporal):
     assert respuesta.status_code == 400
 
 
-def test_capturar_motivo_invalido_no_escribe_archivo_en_disco(base_temporal, monkeypatch, tmp_path):
-    monkeypatch.setattr("api.main.HOJAS_PAPEL_DIR", str(tmp_path))
+def test_capturar_motivo_invalido_no_escribe_archivo_en_disco(base_temporal, tmp_path):
     sesion_como(1, "operador")
     datos = datos_visita_completa()
     datos["motivo"] = "Motivo inventado"

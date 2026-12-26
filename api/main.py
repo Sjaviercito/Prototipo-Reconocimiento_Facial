@@ -5,7 +5,7 @@ from fastapi import FastAPI
 import qrcode
 import io
 from fastapi import Response
-from config import URL_BASE, COOLDOWN_VISITA_SEGUNDOS, SALIDAS_DIR, SITE_ACTUAL, BASE_DIR
+from config import URL_BASE, COOLDOWN_VISITA_SEGUNDOS, SALIDAS_DIR, SITE_ACTUAL
 from config import HOJAS_PAPEL_DIR, EXTENSIONES_HOJA_PERMITIDAS, TAMANO_MAXIMO_HOJA_BYTES
 from datos.visita_datos import obtener_visitas_abiertas, obtener_todas_las_visitas, tiene_visita_abierta
 from datos.site_datos import obtener_o_crear_site_actual
@@ -769,7 +769,10 @@ def ver_hoja_captura_retroactiva(id_captura_retroactiva: int, sesion: dict = Dep
         raise HTTPException(status_code=404, detail="La captura no existe")
     if sesion["rol"] != "admin" and sesion["id_usuario"] != captura["id_usuario_captura"]:
         raise HTTPException(status_code=403, detail="No puedes ver esta hoja")
-    ruta_absoluta = os.path.join(BASE_DIR, captura["ruta_hoja"])
+    # se reconstruye con el HOJAS_PAPEL_DIR actual (no con BASE_DIR + la ruta
+    # relativa guardada): así sigue sirviendo bien aunque HOJAS_PAPEL_DIR se
+    # reconfigure, y es lo que permite mockearlo limpio en las pruebas.
+    ruta_absoluta = os.path.join(HOJAS_PAPEL_DIR, os.path.basename(captura["ruta_hoja"]))
     return FileResponse(ruta_absoluta)
 
 
