@@ -12,6 +12,7 @@ PAGINAS_CON_BARRA_NAV = [
     "/setup/personas",
     "/setup/operadores",
     "/menu",
+    "/capturas-retroactivas",
 ]
 
 

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Captura Retroactiva</title>
+    <link rel="stylesheet" href="/static/nav.css">
+</head>
+<body>
+    <h1>Captura retroactiva (caídas del sistema)</h1>
+
+    <!-- Vista operador: decisión 1, solo operadores capturan -->
+    <section id="seccion-operador" style="display:none">
+        <h2>Nueva captura</h2>
+
+        <label for="select-tipo-captura">Tipo</label>
+        <select id="select-tipo-captura">
+            <option value="">-- Elige el tipo --</option>
+            <option value="visita_completa">Visita completa (entró y salió durante la caída)</option>
+            <option value="cierre">Cerrar visita abierta (salió durante la caída)</option>
+            <option value="correccion_entrada">Corregir hora de entrada (entró durante la caída)</option>
+        </select>
+
+        <!-- visita_completa -->
+        <div id="form-visita-completa" style="display:none">
+            <h3>Visita completa</h3>
+            <input type="text" id="vc-buscar-persona" placeholder="Buscar persona por nombre">
+            <select id="vc-persona"></select>
+            <label for="vc-asunto">Asunto</label>
+            <select id="vc-asunto"></select>
+            <label for="vc-fecha">Fecha</label>
+            <input type="date" id="vc-fecha">
+            <label for="vc-hora-entrada">Hora de entrada</label>
+            <input type="time" id="vc-hora-entrada">
+            <label for="vc-hora-salida">Hora de salida</label>
+            <input type="time" id="vc-hora-salida">
+            <label for="vc-atendio">Operador que atendió</label>
+            <select id="vc-atendio"></select>
+            <label for="vc-motivo">Motivo de la caída</label>
+            <select id="vc-motivo" class="select-motivo-retroactiva"></select>
+            <input type="text" id="vc-detalle" placeholder="Detalle (obligatorio solo con 'Otro')">
+            <label for="vc-archivo">Foto o escaneo de la hoja (jpg, png o pdf, máx. 10 MB)</label>
+            <input type="file" id="vc-archivo" accept=".jpg,.jpeg,.png,.pdf">
+            <button type="button" onclick="enviarVisitaCompleta()">Registrar</button>
+        </div>
+
+        <!-- cierre -->
+        <div id="form-cierre" style="display:none">
+            <h3>Cerrar visita abierta</h3>
+            <label for="cierre-visita">Persona que sigue adentro</label>
+            <select id="cierre-visita"></select>
+            <label for="cierre-hora-salida">Hora real de salida</label>
+            <input type="time" id="cierre-hora-salida">
+            <label for="cierre-atendio">Operador que atendió</label>
+            <select id="cierre-atendio"></select>
+            <label for="cierre-motivo">Motivo de la caída</label>
+            <select id="cierre-motivo" class="select-motivo-retroactiva"></select>
+            <input type="text" id="cierre-detalle" placeholder="Detalle (obligatorio solo con 'Otro')">
+            <label for="cierre-archivo">Foto o escaneo de la hoja (jpg, png o pdf, máx. 10 MB)</label>
+            <input type="file" id="cierre-archivo" accept=".jpg,.jpeg,.png,.pdf">
+            <button type="button" onclick="enviarCierre()">Registrar</button>
+        </div>
+
+        <!-- correccion_entrada -->
+        <div id="form-correccion" style="display:none">
+            <h3>Corregir hora de entrada</h3>
+            <label for="correccion-visita">Visita a corregir (entrada manual por caída del sistema, últimos 7 días)</label>
+            <select id="correccion-visita"></select>
+            <p id="correccion-hora-actual"></p>
+            <label for="correccion-fecha">Fecha real de entrada</label>
+            <input type="date" id="correccion-fecha">
+            <label for="correccion-hora">Hora real de entrada</label>
+            <input type="time" id="correccion-hora">
+            <label for="correccion-motivo">Motivo de la caída</label>
+            <select id="correccion-motivo" class="select-motivo-retroactiva"></select>
+            <input type="text" id="correccion-detalle" placeholder="Detalle (obligatorio solo con 'Otro')">
+            <label for="correccion-archivo">Foto o escaneo de la hoja (jpg, png o pdf, máx. 10 MB)</label>
+            <input type="file" id="correccion-archivo" accept=".jpg,.jpeg,.png,.pdf">
+            <button type="button" onclick="enviarCorreccion()">Registrar</button>
+        </div>
+
+        <p id="resultado-captura"></p>
+
+        <h2>Mis capturas</h2>
+        <table>
+            <thead>
+                <tr><th>ID</th><th>Tipo</th><th>Persona</th><th>Fecha/hora</th><th>Estado</th><th>Hoja</th></tr>
+            </thead>
+            <tbody id="tabla-mis-capturas"></tbody>
+        </table>
+    </section>
+
+    <script src="/static/auth.js"></script>
+    <script src="/static/nav.js"></script>
+    <script src="/static/capturas_retroactivas.js"></script>
+</body>
+</html>

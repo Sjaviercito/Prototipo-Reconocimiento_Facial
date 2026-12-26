@@ -21,6 +21,10 @@ function construirBarraNav() {
     const rutaActual = window.location.pathname;
 
     const enlaces = ENLACES_NAV.slice();
+    if (rolUsuario === 'operador' || rolUsuario === 'admin') {
+        // contrato 03b: visible para operadores (capturan) y admins (aprueban/rechazan)
+        enlaces.push({ ruta: '/capturas-retroactivas', texto: 'Captura retroactiva' });
+    }
     if (rolUsuario === 'admin') {
         enlaces.push({ ruta: '/admin', texto: 'Admin' });
     }
