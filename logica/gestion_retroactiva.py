@@ -1,0 +1,141 @@
+from datetime import datetime
+
+from config import SITE_ACTUAL, PLAZO_CAPTURA_RETROACTIVA_DIAS
+from datos.asunto_datos import obtener_asunto
+from datos.auditoria_datos import insertar_auditoria
+from datos.captura_retroactiva_datos import (
+    existe_captura_pendiente_empalmada,
+    insertar_captura_retroactiva,
+)
+from datos.persona_datos import obtener_persona
+from datos.site_datos import obtener_o_crear_site_actual
+from datos.visita_datos import existe_empalme_visita, tiene_visita_abierta
+from dominio import MOTIVO_OTRO, MOTIVOS_RETROACTIVA, TIPOS_CAPTURA_RETROACTIVA
+
+
+def validar_motivo_retroactiva(motivo: str | None, detalle: str | None) -> None:
+    """Decisión 7 del contrato 03b: motivo obligatorio y de la lista fija;
+    con 'Otro', detalle obligatorio (mínimo 5 caracteres sin contar espacios)."""
+    if motivo is None:
+        raise ValueError("El motivo es obligatorio")
+    if motivo not in MOTIVOS_RETROACTIVA:
+        raise ValueError("Ese motivo no es válido")
+    if motivo == MOTIVO_OTRO:
+        detalle_sin_espacios = "".join((detalle or "").split())
+        if len(detalle_sin_espacios) < 5:
+            raise ValueError("Con el motivo 'Otro' el detalle es obligatorio (mínimo 5 caracteres)")
+
+
+def _normalizar_hora(hora: str | None) -> str:
+    """Acepta 'HH:MM' o 'HH:MM:SS' y siempre regresa 'HH:MM:SS', para que se
+    pueda comparar lexicográficamente igual que el resto del esquema."""
+    if not hora:
+        raise ValueError("La hora es obligatoria")
+    hora = hora.strip()
+    if len(hora.split(":")) == 2:
+        hora = f"{hora}:00"
+    try:
+        datetime.strptime(hora, "%H:%M:%S")
+    except ValueError:
+        raise ValueError("Hora inválida")
+    return hora
+
+
+def _parsear_momento(fecha: str, hora: str) -> datetime:
+    try:
+        return datetime.strptime(f"{fecha} {hora}", "%Y-%m-%d %H:%M:%S")
+    except (ValueError, TypeError):
+        raise ValueError("Fecha u hora inválida")
+
+
+def _dentro_del_plazo(fecha: str) -> bool:
+    """Decisión 4: no futura, y hasta PLAZO_CAPTURA_RETROACTIVA_DIAS días atrás."""
+    try:
+        fecha_dt = datetime.strptime(fecha, "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        raise ValueError("Fecha inválida")
+    hoy = datetime.now().date()
+    if fecha_dt > hoy:
+        return False
+    return (hoy - fecha_dt).days <= PLAZO_CAPTURA_RETROACTIVA_DIAS
+
+
+def validar_captura_visita_completa(
+    id_persona: int,
+    id_asunto: int,
+    fecha_visita: str,
+    hora_entrada: str,
+    hora_salida: str,
+    motivo: str,
+    detalle: str | None,
+    excluir_captura_id: int | None = None,
+) -> tuple[str, str]:
+    """Decisión 5. Regresa (hora_entrada, hora_salida) ya normalizadas."""
+    validar_motivo_retroactiva(motivo, detalle)
+    if obtener_persona(id_persona) is None:
+        raise ValueError("La persona no existe")
+    if obtener_asunto(id_asunto) is None:
+        raise ValueError("El asunto no existe")
+    if not _dentro_del_plazo(fecha_visita):
+        raise ValueError(f"La fecha debe ser de los últimos {PLAZO_CAPTURA_RETROACTIVA_DIAS} días y no puede ser futura")
+
+    hora_entrada = _normalizar_hora(hora_entrada)
+    hora_salida = _normalizar_hora(hora_salida)
+    if hora_salida <= hora_entrada:
+        raise ValueError("La hora de salida debe ser posterior a la de entrada")
+
+    if tiene_visita_abierta(id_persona):
+        raise ValueError("La persona ya tiene una visita abierta; para eso está la entrada manual")
+    if existe_empalme_visita(id_persona, fecha_visita, hora_entrada, hora_salida):
+        raise ValueError("Esa persona ya tiene una visita registrada que se empalma con este horario")
+    if existe_captura_pendiente_empalmada(id_persona, fecha_visita, hora_entrada, hora_salida, excluir_id=excluir_captura_id):
+        raise ValueError("Ya hay otra captura pendiente de esa persona que se empalma con este horario")
+
+    return hora_entrada, hora_salida
+
+
+def registrar_captura(
+    tipo_captura: str,
+    id_usuario_captura: int,
+    motivo: str,
+    ruta_hoja: str,
+    detalle: str | None = None,
+    id_usuario_atendio: int | None = None,
+    id_persona: int | None = None,
+    id_asunto: int | None = None,
+    fecha_visita: str | None = None,
+    hora_entrada: str | None = None,
+    hora_salida: str | None = None,
+    id_visita_a_cerrar: int | None = None,
+    id_visita_a_corregir: int | None = None,
+) -> int:
+    """Decisiones 1-3: solo valida y guarda la solicitud; no toca `visita`
+    hasta que se aprueba (decisión 2).
+
+    Por ahora solo soporta 'visita_completa'; 'cierre' y
+    'correccion_entrada' se agregan en los commits siguientes."""
+    if tipo_captura not in TIPOS_CAPTURA_RETROACTIVA:
+        raise ValueError("Tipo de captura no válido")
+
+    id_site = obtener_o_crear_site_actual(SITE_ACTUAL)
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if tipo_captura != "visita_completa":
+        raise ValueError("Tipo de captura no implementado todavía")
+
+    if id_usuario_atendio is None:
+        raise ValueError("El operador que atendió es obligatorio")
+    if hora_salida is None:
+        raise ValueError("La hora de salida es obligatoria para una visita completa")
+    hora_entrada, hora_salida = validar_captura_visita_completa(
+        id_persona, id_asunto, fecha_visita, hora_entrada, hora_salida, motivo, detalle
+    )
+    id_captura = insertar_captura_retroactiva(
+        tipo_captura="visita_completa", id_site=id_site, id_usuario_captura=id_usuario_captura,
+        fecha_hora_captura=ahora, motivo=motivo, ruta_hoja=ruta_hoja, detalle=detalle,
+        id_persona=id_persona, id_asunto=id_asunto, fecha_visita=fecha_visita,
+        hora_entrada=hora_entrada, hora_salida=hora_salida, id_usuario_atendio=id_usuario_atendio,
+    )
+
+    insertar_auditoria(id_usuario_captura, "Captura retroactiva registrada", "captura_retroactiva", id_captura)
+    return id_captura

@@ -24,6 +24,17 @@ def base_temporal(monkeypatch):
                            correo="op@x.com", contrasena_hash="h", pin_hash="h")
     usuario_datos.insertar_usuario(usuario)
 
+    # segundo operador y un admin (contrato 03b: captura/atendió/aprueba
+    # pueden ser personas distintas)
+    usuario_datos.insertar_usuario(DatosUsuario(
+        nombre="Op2", rol="operador", username="op2",
+        correo="op2@x.com", contrasena_hash="h", pin_hash="h"
+    ))
+    usuario_datos.insertar_usuario(DatosUsuario(
+        nombre="Admin", rol="admin", username="admin1",
+        correo="admin1@x.com", contrasena_hash="h", pin_hash=""
+    ))
+
     # departamento (necesario para el autorizador y la persona, por las FK)
     id_depto = departamento_datos.insertar_departamento("secihti")
 
