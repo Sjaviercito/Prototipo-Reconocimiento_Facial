@@ -4,6 +4,17 @@
     <meta charset="UTF-8">
     <title>Captura Retroactiva</title>
     <link rel="stylesheet" href="/static/nav.css">
+    <style>
+        .aviso-empalme {
+            display: inline-block;
+            background: #fff3cd;
+            color: #7a5b00;
+            border: 1px solid #ffe08a;
+            border-radius: 4px;
+            padding: 2px 6px;
+            font-size: 0.9em;
+        }
+    </style>
 </head>
 <body>
     <h1>Captura retroactiva (caídas del sistema)</h1>
@@ -95,7 +106,7 @@
         <p>Las más antiguas primero: el plazo de 7 días corre.</p>
         <table>
             <thead>
-                <tr><th>ID</th><th>Tipo</th><th>Persona</th><th>Fecha/hora</th><th>Capturó</th><th>Hoja</th><th>Acciones</th></tr>
+                <tr><th>ID</th><th>Tipo</th><th>Persona</th><th>Fecha/hora</th><th>Capturó</th><th>Aviso</th><th>Hoja</th><th>Acciones</th></tr>
             </thead>
             <tbody id="tabla-pendientes"></tbody>
         </table>
@@ -108,7 +119,7 @@
         </select>
         <table>
             <thead>
-                <tr><th>ID</th><th>Tipo</th><th>Persona</th><th>Estado</th><th>Resolvió</th><th>Motivo de rechazo</th></tr>
+                <tr><th>ID</th><th>Tipo</th><th>Persona</th><th>Estado</th><th>Resolvió</th><th>Motivo de rechazo</th><th>Aviso</th></tr>
             </thead>
             <tbody id="tabla-historial"></tbody>
         </table>

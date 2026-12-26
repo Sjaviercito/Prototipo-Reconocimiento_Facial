@@ -295,6 +295,12 @@ async function cargarMisCapturas() {
 }
 
 // --- Vista admin ---
+
+function celdaAviso(captura) {
+    if (!captura.empalme_detectado) return '—';
+    return `<span class="aviso-empalme">${captura.descripcion_empalme || 'Empalme detectado'}</span>`;
+}
+
 async function cargarPendientesAdmin() {
     const datos = await obtenerJSON('/capturas-retroactivas/lista?estado=pendiente');
     const tbody = document.getElementById('tabla-pendientes');
@@ -308,6 +314,7 @@ async function cargarPendientesAdmin() {
             <td>${captura.nombre_persona || '—'}</td>
             <td>${fechaHora}</td>
             <td>${captura.nombre_usuario_captura || '—'}</td>
+            <td>${celdaAviso(captura)}</td>
             <td><button type="button" onclick="verHoja(${captura.id_captura_retroactiva})">Ver hoja</button></td>
             <td>
                 <button type="button" onclick="aprobarCapturaAdmin(${captura.id_captura_retroactiva})">Aprobar</button>
@@ -332,6 +339,7 @@ async function cargarHistorialAdmin() {
             <td>${captura.estado}</td>
             <td>${captura.id_usuario_resolucion || '—'}</td>
             <td>${captura.motivo_rechazo || '—'}</td>
+            <td>${celdaAviso(captura)}</td>
         `;
         tbody.appendChild(fila);
     }
