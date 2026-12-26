@@ -17,7 +17,7 @@ def con_firma_pendiente(base_temporal):
 def base_temporal(monkeypatch):
     ruta_prueba = "test_bitacora.db"
     monkeypatch.setattr("datos.conexion.BD_PATH", ruta_prueba)
-    crear_tablas()
+    crear_tablas()  # también siembra el site de SITE_ACTUAL (contrato 03, decisión 8)
 
     # operador
     usuario = DatosUsuario(nombre="Op", rol="operador", username="op1",

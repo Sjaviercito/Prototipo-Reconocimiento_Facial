@@ -1,11 +1,13 @@
 import token
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 import qrcode
 import io
 from fastapi import Response
-from config import URL_BASE, COOLDOWN_VISITA_SEGUNDOS
-from datos.visita_datos import obtener_visitas_abiertas, obtener_todas_las_visitas
+from config import URL_BASE, COOLDOWN_VISITA_SEGUNDOS, SALIDAS_DIR, SITE_ACTUAL
+from datos.visita_datos import obtener_visitas_abiertas, obtener_todas_las_visitas, tiene_visita_abierta
+from datos.site_datos import obtener_o_crear_site_actual
 from fastapi.responses import HTMLResponse
 from fastapi import HTTPException, BackgroundTasks
 from pydantic import BaseModel
@@ -27,7 +29,7 @@ from datos.usuario_datos import obtener_todos_los_usuarios
 from datos.admin_bd_datos import obtener_todas_las_tablas_con_registros, reiniciar_base_de_datos
 from vision.captura_facial import CapturaFacialUI
 from logica.gestion_operadores import registrar_usuario
-from dominio import DatosUsuario, DatosPersona
+from dominio import DatosUsuario, DatosPersona, MOTIVOS_MANUAL
 from logica.notificaciones import notificar_nuevo_reglamento, notificar_acuse_firmado
 from config import ENTRADAS_DIR
 from datetime import datetime
@@ -40,13 +42,20 @@ from utils.validaciones import validar_pin, validar_password
 from logica.gestion_operadores import validar_pin_unico
 from vision.login_operador import login_operador_web, verificar_cierre_operador
 from vision.reconocimiento_visitante import reconocer_visitante_web
-from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar
+from vision.reconocimiento import capturar_frame
+from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar, validar_motivo_manual
 from logica.gestion_reglamento import persona_puede_entrar, regenerar_token, obtener_o_generar_token_firma
 from datos.firma_datos import obtener_firma_por_token, actualizar_ruta_firma
 from utils.generar_acuse import generar_acuse_firmado
-from datos.persona_datos import obtener_persona
+from datos.persona_datos import obtener_persona, obtener_personas_lista
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # decisión 8 del contrato 03: si el site de esta instancia no existe, se crea
+    obtener_o_crear_site_actual(SITE_ACTUAL)
+    yield
+
+app = FastAPI(lifespan=lifespan)
 captura_operadores = CapturaFacialUI("operadores")
 captura_personas = CapturaFacialUI("personas")
 app.mount("/static", StaticFiles(directory="api/static"), name="static")
@@ -124,6 +133,15 @@ def listar_autorizadores(sesion: dict = Depends(verificar_sesion)):
 @app.get("/asuntos")
 def listar_asuntos(sesion: dict = Depends(verificar_sesion)):
     return {"asuntos": [dict(fila) for fila in obtener_asuntos()]}
+
+@app.get("/personas")
+def listar_personas(sesion: dict = Depends(verificar_sesion)):
+    # lista mínima para el selector del fichaje manual; nunca el rostro/embedding
+    return {"personas": [dict(fila) for fila in obtener_personas_lista()]}
+
+@app.get("/motivos-manual")
+def listar_motivos_manual(sesion: dict = Depends(verificar_sesion)):
+    return {"motivos": MOTIVOS_MANUAL}
 
 @app.post("/departamentos")
 def crear_departamento(nombre: str = Form(...), sesion: dict = Depends(verificar_sesion)):
@@ -489,7 +507,7 @@ def procesar_visita(
     if reconocimiento["tiene_visita_abierta"]:
         # SALIDA
         try:
-            id_visita = registrar_salida(id_persona, id_operador, ruta_foto)
+            id_visita = registrar_salida(id_persona, id_operador, ruta_foto, tipo_salida_visita="facial")
             return {"ok": True, "tipo": "salida",
                     "nombre": reconocimiento["nombre"], "id_visita": id_visita}
         except ValueError as e:
@@ -507,6 +525,82 @@ def procesar_visita(
             id_visita = registrar_entrada(id_persona= id_persona, id_usuario_entrada= id_operador ,id_asunto = id_asunto, ruta_foto=ruta_foto, tipo_entrada_visita="facial")
             return {"ok": True, "tipo": "entrada",
                     "nombre": reconocimiento["nombre"], "id_visita": id_visita}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/gestionar-visita/manual")
+def procesar_visita_manual(
+    id_operador: int = Form(...),
+    id_persona: int = Form(...),
+    motivo: str = Form(default=""),
+    detalle: str = Form(default=""),
+    id_asunto: str = Form(default=""),
+    sesion: dict = Depends(verificar_sesion)
+):
+    # decisión 2: sin reconocimiento ni anti-spoofing, la identidad la valida
+    # el operador visualmente — por eso el motivo es obligatorio.
+    # decisión 1: la foto sigue siendo obligatoria; si la cámara no captura, 503.
+    captura = capturar_frame()
+    if not captura["ok"]:
+        raise HTTPException(status_code=503, detail=captura["mensaje"])
+    frame = captura["frame"]
+
+    persona = obtener_persona(id_persona)
+    if persona is None:
+        raise HTTPException(status_code=400, detail="La persona no existe")
+
+    motivo_manual = motivo or None
+    detalle_manual = detalle or None
+
+    # validar el motivo ANTES de escribir la foto a disco: un motivo inválido
+    # no debe dejar evidencia huérfana (ni en ENTRADAS_DIR ni en SALIDAS_DIR)
+    try:
+        validar_motivo_manual(motivo_manual, detalle_manual)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    nombre_foto = f"visita_{id_persona}_{timestamp}.jpg"
+
+    # decisión 5: el sistema decide entrada o salida igual que el facial
+    if tiene_visita_abierta(id_persona):
+        os.makedirs(SALIDAS_DIR, exist_ok=True)
+        ruta_foto = os.path.join(SALIDAS_DIR, nombre_foto)
+        cv2.imwrite(ruta_foto, frame)
+        try:
+            id_visita = registrar_salida(
+                id_persona=id_persona, id_usuario_salida=id_operador, fotografia_salida_visita=ruta_foto,
+                tipo_salida_visita="manual", motivo_manual=motivo_manual, detalle_manual=detalle_manual,
+            )
+            return {"ok": True, "tipo": "salida", "nombre": persona["nombre_persona"], "id_visita": id_visita}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    else:
+        # ENTRADA — id_asunto obligatorio solo aquí; mismo chequeo de reglamento que el facial
+        try:
+            id_asunto_valor = int(id_asunto) if id_asunto else None
+        except ValueError:
+            raise HTTPException(status_code=400, detail="El asunto no es válido")
+        if id_asunto_valor is None:
+            raise HTTPException(status_code=400, detail="El asunto es obligatorio para registrar una entrada")
+
+        verificacion = persona_puede_entrar(id_persona)
+        if verificacion["estado"] == "sin_reglamento":
+            raise HTTPException(status_code=400, detail="No hay reglamento vigente")
+        if verificacion["estado"] == "no_acepto":
+            token = obtener_o_generar_token_firma(id_persona, verificacion["reglamento"]["id_reglamento"], id_operador)
+            raise HTTPException(409, detail={"mensaje": "No se ha aceptado el reglamento, favor de firmar", "token": token})
+
+        os.makedirs(ENTRADAS_DIR, exist_ok=True)
+        ruta_foto = os.path.join(ENTRADAS_DIR, nombre_foto)
+        cv2.imwrite(ruta_foto, frame)
+        try:
+            id_visita = registrar_entrada(
+                id_persona=id_persona, id_usuario_entrada=id_operador, ruta_foto=ruta_foto,
+                tipo_entrada_visita="manual", id_asunto=id_asunto_valor,
+                motivo_manual=motivo_manual, detalle_manual=detalle_manual,
+            )
+            return {"ok": True, "tipo": "entrada", "nombre": persona["nombre_persona"], "id_visita": id_visita}
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

@@ -1,4 +1,7 @@
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UMBRAL_RECONOCIMIENTO = 0.6
@@ -15,6 +18,7 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 MODELO_ANTISPOOF_PATH = os.path.join(MODELS_DIR, "best_model_quantized.onnx")
 COOLDOWN_VISITA_SEGUNDOS = 30
+SITE_ACTUAL = os.getenv("SITE_ACTUAL", "Site 1")
 EVIDENCIAS_DIR = os.path.join(BASE_DIR, "evidencias")
 ENTRADAS_DIR = os.path.join(EVIDENCIAS_DIR, "entradas")
 SALIDAS_DIR = os.path.join(EVIDENCIAS_DIR, "salidas")

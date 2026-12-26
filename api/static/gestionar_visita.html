@@ -31,6 +31,23 @@
         <p id="contador-fichajes"></p>
         <button onclick="cerrarSesion()">Cerrar sesión</button>
         <p id="resultado"></p>
+
+        <button type="button" onclick="mostrarFormularioManual()">Registro manual</button>
+        <div id="form-manual" style="display:none">
+            <h3>Registro manual (la cámara no reconoció a la persona)</h3>
+
+            <input type="text" id="buscar-persona-manual" placeholder="Buscar persona por nombre">
+            <select id="select-persona-manual" size="6"></select>
+
+            <label for="select-motivo-manual">Motivo</label>
+            <select id="select-motivo-manual"></select>
+
+            <input type="text" id="detalle-manual" placeholder="Detalle (obligatorio solo con 'Otro')">
+
+            <button type="button" onclick="registrarManual()">Registrar</button>
+            <button type="button" onclick="cancelarManual()">Cancelar</button>
+            <p id="resultado-manual"></p>
+        </div>
     </section>
 
     <script src="/static/auth.js"></script>
