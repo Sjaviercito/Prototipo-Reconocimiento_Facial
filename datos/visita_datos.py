@@ -29,8 +29,10 @@ def insertar_visita(visita: DatosVisita) -> int:
             autorizador_nombre_copiado,
             id_asunto,
             id_site,
-            fecha_hora_registro_visita
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            fecha_hora_registro_visita,
+            motivo_manual_entrada_visita,
+            detalle_manual_entrada_visita
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             visita.id_persona,
             visita.id_usuario_entrada,
@@ -42,7 +44,9 @@ def insertar_visita(visita: DatosVisita) -> int:
             visita.autorizador,
             visita.id_asunto,
             visita.id_site,
-            visita.fecha_hora_registro
+            visita.fecha_hora_registro,
+            visita.motivo_manual_entrada,
+            visita.detalle_manual_entrada
         ))
         conexion.commit()
         id_visita = cursor.lastrowid

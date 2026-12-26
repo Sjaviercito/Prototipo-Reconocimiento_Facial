@@ -1,4 +1,17 @@
 from dataclasses import dataclass
+
+# Contrato 03, decisión 3: lista fija de motivos del fichaje manual.
+# Un solo lugar en el backend; el frontend la obtiene de GET /motivos-manual,
+# no la hardcodea.
+MOTIVO_OTRO = "Otro"
+MOTIVOS_MANUAL = [
+    "No reconoció la cara",
+    "Cubrebocas o lentes",
+    "Mala iluminación",
+    "Entró durante caída del sistema",
+    MOTIVO_OTRO,
+]
+
 @dataclass(frozen=True)
 class DatosPersona:
     nombre: str
@@ -26,6 +39,8 @@ class DatosVisita:
     autorizador: str
     id_site: int
     fecha_hora_registro: str
+    motivo_manual_entrada: str | None = None
+    detalle_manual_entrada: str | None = None
 
 
 @dataclass(frozen=True)
