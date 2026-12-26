@@ -1,7 +1,8 @@
 import sqlite3
 import os
-from config import BD_DIR
+from config import BD_DIR, SITE_ACTUAL
 from datos.conexion import obtener_conexion
+from datos.site_datos import obtener_o_crear_site_actual
 
 def crear_tablas():
     os.makedirs(BD_DIR, exist_ok=True)
@@ -38,7 +39,11 @@ def crear_tablas():
         );
         CREATE TABLE IF NOT EXISTS proveedor(
             id_proveedor INTEGER PRIMARY KEY AUTOINCREMENT,
-            nombre_proveedor TEXT NOT NULL UNIQUE COLLATE NOCASE        
+            nombre_proveedor TEXT NOT NULL UNIQUE COLLATE NOCASE
+        );
+        CREATE TABLE IF NOT EXISTS site(
+            id_site INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre_site TEXT NOT NULL UNIQUE COLLATE NOCASE
         );
         CREATE TABLE IF NOT EXISTS persona (
             id_persona INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,13 +87,21 @@ def crear_tablas():
             fotografia_entrada_visita BLOB NOT NULL,
             fotografia_salida_visita BLOB,
             tipo_entrada_visita TEXT NOT NULL,
+            tipo_salida_visita TEXT,
             autorizador_nombre_copiado TEXT NOT NULL,
             id_asunto INTEGER NOT NULL,
+            fecha_hora_registro_visita TEXT NOT NULL,
+            motivo_manual_entrada_visita TEXT,
+            detalle_manual_entrada_visita TEXT,
+            motivo_manual_salida_visita TEXT,
+            detalle_manual_salida_visita TEXT,
+            id_site INTEGER NOT NULL,
             FOREIGN KEY (id_usuario_entrada) REFERENCES usuario(id_usuario),
             FOREIGN KEY (id_usuario_salida) REFERENCES usuario(id_usuario),
             FOREIGN KEY (id_autorizador) REFERENCES autorizador(id_autorizador),
             FOREIGN KEY (id_persona) REFERENCES persona(id_persona),
-            FOREIGN KEY (id_asunto) REFERENCES asunto(id_asunto)
+            FOREIGN KEY (id_asunto) REFERENCES asunto(id_asunto),
+            FOREIGN KEY (id_site) REFERENCES site(id_site)
         );
         CREATE TABLE IF NOT EXISTS reglamento(
             id_reglamento INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -131,6 +144,9 @@ def crear_tablas():
         conexion.commit()
     finally:
         conexion.close()
+
+    # decisión 8: si el site de esta instancia no existe, se crea (idempotente)
+    obtener_o_crear_site_actual(SITE_ACTUAL)
 
 
 if __name__ == "__main__":

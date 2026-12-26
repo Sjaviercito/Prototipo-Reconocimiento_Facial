@@ -489,7 +489,7 @@ def procesar_visita(
     if reconocimiento["tiene_visita_abierta"]:
         # SALIDA
         try:
-            id_visita = registrar_salida(id_persona, id_operador, ruta_foto)
+            id_visita = registrar_salida(id_persona, id_operador, ruta_foto, tipo_salida_visita="facial")
             return {"ok": True, "tipo": "salida",
                     "nombre": reconocimiento["nombre"], "id_visita": id_visita}
         except ValueError as e:

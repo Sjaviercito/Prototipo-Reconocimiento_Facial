@@ -24,7 +24,10 @@ class DatosVisita:
     fotografia_entrada: str
     tipo_entrada: str
     autorizador: str
-    
+    id_site: int
+    fecha_hora_registro: str
+
+
 @dataclass(frozen=True)
 class DatosUsuario:
     nombre: str

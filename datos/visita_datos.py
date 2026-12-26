@@ -27,8 +27,10 @@ def insertar_visita(visita: DatosVisita) -> int:
             fotografia_entrada_visita,
             tipo_entrada_visita,
             autorizador_nombre_copiado,
-            id_asunto
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            id_asunto,
+            id_site,
+            fecha_hora_registro_visita
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             visita.id_persona,
             visita.id_usuario_entrada,
@@ -38,7 +40,9 @@ def insertar_visita(visita: DatosVisita) -> int:
             visita.fotografia_entrada,
             visita.tipo_entrada,
             visita.autorizador,
-            visita.id_asunto
+            visita.id_asunto,
+            visita.id_site,
+            visita.fecha_hora_registro
         ))
         conexion.commit()
         id_visita = cursor.lastrowid
@@ -57,12 +61,29 @@ def obtener_visita_abierta(id_persona: int) -> sqlite3.Row | None:
         conexion.close()
 
 
-def cerrar_visita(id_visita: int, hora_salida_visita: str, fotografia_salida_visita: str, id_usuario_salida: int) -> int:
+def cerrar_visita(
+    id_visita: int,
+    hora_salida_visita: str,
+    fotografia_salida_visita: str,
+    id_usuario_salida: int,
+    tipo_salida_visita: str,
+    motivo_manual_salida: str | None = None,
+    detalle_manual_salida: str | None = None,
+) -> int:
     conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
-        cursor.execute("UPDATE visita SET hora_salida_visita = ?, fotografia_salida_visita = ?, id_usuario_salida = ? WHERE id_visita = ?",
-                    (hora_salida_visita, fotografia_salida_visita, id_usuario_salida, id_visita))
+        cursor.execute("""
+            UPDATE visita SET
+                hora_salida_visita = ?,
+                fotografia_salida_visita = ?,
+                id_usuario_salida = ?,
+                tipo_salida_visita = ?,
+                motivo_manual_salida_visita = ?,
+                detalle_manual_salida_visita = ?
+            WHERE id_visita = ?""",
+                    (hora_salida_visita, fotografia_salida_visita, id_usuario_salida,
+                     tipo_salida_visita, motivo_manual_salida, detalle_manual_salida, id_visita))
         conexion.commit()
         filas = cursor.rowcount
         return filas
