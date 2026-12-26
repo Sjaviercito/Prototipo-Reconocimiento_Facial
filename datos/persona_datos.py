@@ -13,6 +13,25 @@ def obtener_persona(id_persona: int) -> sqlite3.Row | None:
     finally:
         conexion.close()
 
+def obtener_personas_lista() -> list[sqlite3.Row]:
+    """Lista mínima para selectores (fichaje manual, etc). Nunca incluye
+    rostro_embedding_persona ni otros datos sensibles."""
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute("""
+            SELECT p.id_persona, p.nombre_persona, p.tipo_persona,
+                   COALESCE(d.nombre_departamento, pr.nombre_proveedor) AS organizacion
+            FROM persona p
+            LEFT JOIN departamento d ON p.id_departamento = d.id_departamento
+            LEFT JOIN proveedor pr ON p.id_proveedor = pr.id_proveedor
+            ORDER BY p.nombre_persona
+        """)
+        resultado = cursor.fetchall()
+        return resultado
+    finally:
+        conexion.close()
+
 def obtener_todos_los_rostros() -> list[sqlite3.Row]:
     conexion = obtener_conexion()
     try:

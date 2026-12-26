@@ -39,6 +39,8 @@ def registrar_entrada(
     if tiene_visita_abierta(id_persona):
         raise ValueError("La persona ya tiene una visita abierta")
     persona = obtener_persona(id_persona)
+    if persona is None:
+        raise ValueError("La persona no existe")
     autorizador_id = persona["id_autorizador"]
     autorizador = obtener_autorizador(autorizador_id)
     autorizador_nombre = autorizador["nombre_autorizador"]
