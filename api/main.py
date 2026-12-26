@@ -6,9 +6,11 @@ import qrcode
 import io
 from fastapi import Response
 from config import URL_BASE, COOLDOWN_VISITA_SEGUNDOS, SALIDAS_DIR, SITE_ACTUAL
+from config import HOJAS_PAPEL_DIR, EXTENSIONES_HOJA_PERMITIDAS, TAMANO_MAXIMO_HOJA_BYTES
 from datos.visita_datos import obtener_visitas_abiertas, obtener_todas_las_visitas, tiene_visita_abierta
 from datos.site_datos import obtener_o_crear_site_actual
-from fastapi.responses import HTMLResponse
+from datos.captura_retroactiva_datos import obtener_captura, obtener_capturas
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi import HTTPException, BackgroundTasks
 from pydantic import BaseModel
 import bcrypt
@@ -29,7 +31,7 @@ from datos.usuario_datos import obtener_todos_los_usuarios
 from datos.admin_bd_datos import obtener_todas_las_tablas_con_registros, reiniciar_base_de_datos
 from vision.captura_facial import CapturaFacialUI
 from logica.gestion_operadores import registrar_usuario
-from dominio import DatosUsuario, DatosPersona, MOTIVOS_MANUAL
+from dominio import DatosUsuario, DatosPersona, MOTIVOS_MANUAL, MOTIVOS_RETROACTIVA
 from logica.notificaciones import notificar_nuevo_reglamento, notificar_acuse_firmado
 from config import ENTRADAS_DIR
 from datetime import datetime
@@ -44,6 +46,10 @@ from vision.login_operador import login_operador_web, verificar_cierre_operador
 from vision.reconocimiento_visitante import reconocer_visitante_web
 from vision.reconocimiento import capturar_frame
 from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar, validar_motivo_manual
+from logica.gestion_retroactiva import (
+    registrar_captura, aprobar_captura, rechazar_captura, CapturaNoPendienteError,
+    validar_captura_visita_completa, validar_captura_cierre, validar_captura_correccion,
+)
 from logica.gestion_reglamento import persona_puede_entrar, regenerar_token, obtener_o_generar_token_firma
 from datos.firma_datos import obtener_firma_por_token, actualizar_ruta_firma
 from utils.generar_acuse import generar_acuse_firmado
@@ -603,6 +609,172 @@ def procesar_visita_manual(
             return {"ok": True, "tipo": "entrada", "nombre": persona["nombre_persona"], "id_visita": id_visita}
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+
+# --- Contrato 03b: captura retroactiva (caídas del sistema) ---
+
+def _opt_int(valor: str | None) -> int | None:
+    if not valor:
+        return None
+    try:
+        return int(valor)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Valor numérico inválido")
+
+
+@app.get("/motivos-retroactiva")
+def listar_motivos_retroactiva(sesion: dict = Depends(verificar_sesion)):
+    return {"motivos": MOTIVOS_RETROACTIVA}
+
+
+@app.get("/capturas-retroactivas", response_class=HTMLResponse)
+def capturas_retroactivas_page():
+    # misma ruta que la decisión 1 pide para la página; el listado JSON vive
+    # en /capturas-retroactivas/lista (mismo patrón que /admin vs /admin/bd)
+    # para no chocar con esta misma ruta GET.
+    with open("api/static/capturas_retroactivas.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+
+@app.get("/capturas-retroactivas/lista")
+def listar_capturas_retroactivas(estado: str | None = None, sesion: dict = Depends(verificar_sesion)):
+    # decisión 1: los admins ven todas, un operador ve solo las suyas
+    id_usuario_captura = None if sesion["rol"] == "admin" else sesion["id_usuario"]
+    capturas = obtener_capturas(estado=estado, id_usuario_captura=id_usuario_captura)
+    return {"capturas": [dict(fila) for fila in capturas]}
+
+
+@app.post("/capturas-retroactivas")
+async def crear_captura_retroactiva(
+    tipo_captura: str = Form(...),
+    archivo: UploadFile = File(...),
+    motivo: str = Form(default=""),
+    detalle: str = Form(default=""),
+    id_usuario_atendio: str = Form(default=""),
+    id_persona: str = Form(default=""),
+    id_asunto: str = Form(default=""),
+    fecha_visita: str = Form(default=""),
+    hora_entrada: str = Form(default=""),
+    hora_salida: str = Form(default=""),
+    id_visita_a_cerrar: str = Form(default=""),
+    id_visita_a_corregir: str = Form(default=""),
+    sesion: dict = Depends(verificar_sesion),
+):
+    if sesion["rol"] != "operador":
+        raise HTTPException(status_code=403, detail="Solo un operador puede capturar")
+
+    motivo_val = motivo or None
+    detalle_val = detalle or None
+    id_usuario_atendio_val = _opt_int(id_usuario_atendio)
+    id_persona_val = _opt_int(id_persona)
+    id_asunto_val = _opt_int(id_asunto)
+    id_visita_a_cerrar_val = _opt_int(id_visita_a_cerrar)
+    id_visita_a_corregir_val = _opt_int(id_visita_a_corregir)
+    fecha_visita_val = fecha_visita or None
+    hora_entrada_val = hora_entrada or None
+    hora_salida_val = hora_salida or None
+
+    # validar TODO antes de tocar disco (integridad de evidencia: un
+    # archivo huérfano no debe quedar en HOJAS_PAPEL_DIR si la captura
+    # no procede)
+    try:
+        if tipo_captura == "visita_completa":
+            if id_usuario_atendio_val is None:
+                raise ValueError("El operador que atendió es obligatorio")
+            if not hora_salida_val:
+                raise ValueError("La hora de salida es obligatoria para una visita completa")
+            validar_captura_visita_completa(
+                id_persona_val, id_asunto_val, fecha_visita_val, hora_entrada_val, hora_salida_val,
+                motivo_val, detalle_val,
+            )
+        elif tipo_captura == "cierre":
+            if id_usuario_atendio_val is None:
+                raise ValueError("El operador que atendió es obligatorio")
+            validar_captura_cierre(id_visita_a_cerrar_val, hora_salida_val, motivo_val, detalle_val)
+        elif tipo_captura == "correccion_entrada":
+            validar_captura_correccion(id_visita_a_corregir_val, fecha_visita_val, hora_entrada_val, motivo_val, detalle_val)
+        else:
+            raise ValueError("Tipo de captura no válido")
+    except CapturaNoPendienteError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    extension = os.path.splitext(archivo.filename or "")[1].lower()
+    if extension not in EXTENSIONES_HOJA_PERMITIDAS:
+        raise HTTPException(status_code=400, detail="Solo se permiten archivos jpg, png o pdf")
+    contenido = await archivo.read()
+    if len(contenido) > TAMANO_MAXIMO_HOJA_BYTES:
+        raise HTTPException(status_code=400, detail="El archivo no puede pesar más de 10 MB")
+
+    # nombre generado por el sistema, nunca el que mandó el usuario (decisión 3)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S%f")
+    nombre_archivo = f"hoja_{timestamp}{extension}"
+    with open(os.path.join(HOJAS_PAPEL_DIR, nombre_archivo), "wb") as f:
+        f.write(contenido)
+    ruta_hoja = os.path.join("documentos", "hojas_papel", nombre_archivo)
+
+    try:
+        id_captura = registrar_captura(
+            tipo_captura=tipo_captura, id_usuario_captura=sesion["id_usuario"], motivo=motivo_val,
+            ruta_hoja=ruta_hoja, detalle=detalle_val, id_usuario_atendio=id_usuario_atendio_val,
+            id_persona=id_persona_val, id_asunto=id_asunto_val, fecha_visita=fecha_visita_val,
+            hora_entrada=hora_entrada_val, hora_salida=hora_salida_val,
+            id_visita_a_cerrar=id_visita_a_cerrar_val, id_visita_a_corregir=id_visita_a_corregir_val,
+        )
+    except CapturaNoPendienteError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {"id_captura_retroactiva": id_captura, "estado": "pendiente"}
+
+
+@app.post("/capturas-retroactivas/{id_captura_retroactiva}/aprobar")
+def aprobar_captura_retroactiva_endpoint(id_captura_retroactiva: int, sesion: dict = Depends(verificar_sesion)):
+    if sesion["rol"] != "admin":
+        raise HTTPException(status_code=403, detail="Solo un admin puede aprobar")
+    try:
+        resultado = aprobar_captura(id_captura_retroactiva, sesion["id_usuario"])
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except CapturaNoPendienteError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "id_visita": resultado["id_visita"]}
+
+
+@app.post("/capturas-retroactivas/{id_captura_retroactiva}/rechazar")
+def rechazar_captura_retroactiva_endpoint(
+    id_captura_retroactiva: int,
+    motivo_rechazo: str = Form(default=""),
+    sesion: dict = Depends(verificar_sesion),
+):
+    if sesion["rol"] != "admin":
+        raise HTTPException(status_code=403, detail="Solo un admin puede rechazar")
+    try:
+        rechazar_captura(id_captura_retroactiva, sesion["id_usuario"], motivo_rechazo or None)
+    except CapturaNoPendienteError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
+
+
+@app.get("/capturas-retroactivas/{id_captura_retroactiva}/hoja")
+def ver_hoja_captura_retroactiva(id_captura_retroactiva: int, sesion: dict = Depends(verificar_sesion)):
+    captura = obtener_captura(id_captura_retroactiva)
+    if captura is None:
+        raise HTTPException(status_code=404, detail="La captura no existe")
+    if sesion["rol"] != "admin" and sesion["id_usuario"] != captura["id_usuario_captura"]:
+        raise HTTPException(status_code=403, detail="No puedes ver esta hoja")
+    # se reconstruye con el HOJAS_PAPEL_DIR actual (no con BASE_DIR + la ruta
+    # relativa guardada): así sigue sirviendo bien aunque HOJAS_PAPEL_DIR se
+    # reconfigure, y es lo que permite mockearlo limpio en las pruebas.
+    ruta_absoluta = os.path.join(HOJAS_PAPEL_DIR, os.path.basename(captura["ruta_hoja"]))
+    return FileResponse(ruta_absoluta)
+
 
 class FirmaData(BaseModel):
     firma: str

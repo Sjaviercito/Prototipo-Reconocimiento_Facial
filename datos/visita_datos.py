@@ -8,13 +8,15 @@ def tiene_visita_abierta(id_persona: int) -> bool:
     try:
         cursor = conexion.cursor()
         cursor.execute("SELECT * FROM visita WHERE id_persona = ? AND hora_salida_visita IS NULL", (id_persona,))
-        resultado = cursor.fetchone() 
+        resultado = cursor.fetchone()
         return resultado is not None
     finally:
         conexion.close()
 
-def insertar_visita(visita: DatosVisita) -> int:
-    conexion = obtener_conexion()
+def insertar_visita(visita: DatosVisita, id_captura_retroactiva: int | None = None, conexion: sqlite3.Connection | None = None) -> int:
+    propia = conexion is None
+    if propia:
+        conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
         cursor.execute("""
@@ -31,8 +33,9 @@ def insertar_visita(visita: DatosVisita) -> int:
             id_site,
             fecha_hora_registro_visita,
             motivo_manual_entrada_visita,
-            detalle_manual_entrada_visita
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            detalle_manual_entrada_visita,
+            id_captura_retroactiva
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             visita.id_persona,
             visita.id_usuario_entrada,
@@ -46,13 +49,16 @@ def insertar_visita(visita: DatosVisita) -> int:
             visita.id_site,
             visita.fecha_hora_registro,
             visita.motivo_manual_entrada,
-            visita.detalle_manual_entrada
+            visita.detalle_manual_entrada,
+            id_captura_retroactiva
         ))
-        conexion.commit()
+        if propia:
+            conexion.commit()
         id_visita = cursor.lastrowid
         return id_visita
     finally:
-        conexion.close()
+        if propia:
+            conexion.close()
 
 def obtener_visita_abierta(id_persona: int) -> sqlite3.Row | None:
     conexion = obtener_conexion()
@@ -73,10 +79,17 @@ def cerrar_visita(
     tipo_salida_visita: str,
     motivo_manual_salida: str | None = None,
     detalle_manual_salida: str | None = None,
+    id_captura_retroactiva: int | None = None,
+    conexion: sqlite3.Connection | None = None,
 ) -> int:
-    conexion = obtener_conexion()
+    propia = conexion is None
+    if propia:
+        conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
+        # id_captura_retroactiva se incluye siempre: en un cierre retroactivo
+        # liga la visita a su captura; en un cierre normal (facial/manual)
+        # llega None y la columna ya era NULL, así que no cambia nada.
         cursor.execute("""
             UPDATE visita SET
                 hora_salida_visita = ?,
@@ -84,15 +97,19 @@ def cerrar_visita(
                 id_usuario_salida = ?,
                 tipo_salida_visita = ?,
                 motivo_manual_salida_visita = ?,
-                detalle_manual_salida_visita = ?
+                detalle_manual_salida_visita = ?,
+                id_captura_retroactiva = ?
             WHERE id_visita = ?""",
                     (hora_salida_visita, fotografia_salida_visita, id_usuario_salida,
-                     tipo_salida_visita, motivo_manual_salida, detalle_manual_salida, id_visita))
-        conexion.commit()
+                     tipo_salida_visita, motivo_manual_salida, detalle_manual_salida,
+                     id_captura_retroactiva, id_visita))
+        if propia:
+            conexion.commit()
         filas = cursor.rowcount
         return filas
     finally:
-        conexion.close()
+        if propia:
+            conexion.close()
 
 
 def obtener_visitas_abiertas() -> list[sqlite3.Row]:
@@ -115,8 +132,8 @@ def obtener_todas_las_visitas() -> list[sqlite3.Row]:
     try:
         cursor = conexion.cursor()
         cursor.execute("""
-            SELECT v.id_visita, v.fecha_visita, p.nombre_persona, p.tipo_persona, 
-                v.hora_entrada_visita, v.hora_salida_visita, 
+            SELECT v.id_visita, v.fecha_visita, p.nombre_persona, p.tipo_persona,
+                v.hora_entrada_visita, v.hora_salida_visita,
                 v.tipo_entrada_visita, v.autorizador_nombre_copiado AS autorizador,
                 ue.nombre_usuario AS operador_entrada, us.nombre_usuario AS operador_salida
             FROM visita v
@@ -129,10 +146,10 @@ def obtener_todas_las_visitas() -> list[sqlite3.Row]:
         return resultado
     finally:
         conexion.close()
-        
-        
+
+
 def obtener_ultima_visita(id_persona: int) -> sqlite3.Row | None:
-    conexion = obtener_conexion() 
+    conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
         cursor.execute("SELECT * FROM visita WHERE id_persona = ? ORDER BY id_visita DESC LIMIT 1", (id_persona,))
@@ -140,3 +157,89 @@ def obtener_ultima_visita(id_persona: int) -> sqlite3.Row | None:
         return resultado
     finally:
         conexion.close()
+
+
+def obtener_visita(id_visita: int) -> sqlite3.Row | None:
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute("SELECT * FROM visita WHERE id_visita = ?", (id_visita,))
+        return cursor.fetchone()
+    finally:
+        conexion.close()
+
+
+def existe_empalme_visita(id_persona: int, fecha: str, hora_entrada: str, hora_salida: str, excluir_id_visita: int | None = None) -> bool:
+    """Contrato 03b, decisión 5: si el nuevo intervalo [entrada, salida) se
+    empalma con alguna visita YA CERRADA de la misma persona. Una visita
+    abierta cuenta como empalme siempre (se resuelve aparte, no aquí)."""
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        inicio_nuevo = f"{fecha} {hora_entrada}"
+        fin_nuevo = f"{fecha} {hora_salida}"
+        cursor.execute("""
+            SELECT 1 FROM visita
+            WHERE id_persona = ?
+              AND hora_salida_visita IS NOT NULL
+              AND (? IS NULL OR id_visita != ?)
+              AND (fecha_visita || ' ' || hora_entrada_visita) < ?
+              AND (fecha_visita || ' ' || hora_salida_visita) > ?
+            LIMIT 1
+        """, (id_persona, excluir_id_visita, excluir_id_visita, fin_nuevo, inicio_nuevo))
+        return cursor.fetchone() is not None
+    finally:
+        conexion.close()
+
+
+def obtener_ultima_visita_cerrada_antes_de(id_persona: int, momento: str, excluir_id_visita: int) -> sqlite3.Row | None:
+    """La visita cerrada más reciente de esa persona (excluyendo una dada)
+    cuyo momento de salida sea anterior a `momento` ('YYYY-MM-DD HH:MM:SS').
+    Usado para no dejar que una corrección de entrada se empalme con la
+    salida de una visita previa (decisión 6c)."""
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute("""
+            SELECT * FROM visita
+            WHERE id_persona = ?
+              AND id_visita != ?
+              AND hora_salida_visita IS NOT NULL
+              AND (fecha_visita || ' ' || hora_salida_visita) < ?
+            ORDER BY (fecha_visita || ' ' || hora_salida_visita) DESC
+            LIMIT 1
+        """, (id_persona, excluir_id_visita, momento))
+        return cursor.fetchone()
+    finally:
+        conexion.close()
+
+
+def actualizar_entrada_visita(
+    id_visita: int,
+    fecha_entrada: str,
+    hora_entrada: str,
+    id_captura_retroactiva: int,
+    conexion: sqlite3.Connection | None = None,
+) -> int:
+    """Corrección de hora de entrada (decisión 6c): solo toca fecha/hora de
+    entrada y liga la visita a la solicitud que la corrigió.
+    fecha_hora_registro_visita NO se toca: sigue diciendo cuándo se
+    registró la entrada original."""
+    propia = conexion is None
+    if propia:
+        conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute("""
+            UPDATE visita SET
+                fecha_visita = ?,
+                hora_entrada_visita = ?,
+                id_captura_retroactiva = ?
+            WHERE id_visita = ?""",
+                    (fecha_entrada, hora_entrada, id_captura_retroactiva, id_visita))
+        if propia:
+            conexion.commit()
+        return cursor.rowcount
+    finally:
+        if propia:
+            conexion.close()

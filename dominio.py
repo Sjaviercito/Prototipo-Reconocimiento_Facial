@@ -12,6 +12,19 @@ MOTIVOS_MANUAL = [
     MOTIVO_OTRO,
 ]
 
+# Contrato 03b, decisión 7: motivos de la caída para la captura retroactiva.
+# Lista fija distinta de MOTIVOS_MANUAL; mismo patrón (un solo lugar en el
+# backend, el frontend la obtiene de GET /motivos-retroactiva).
+MOTIVOS_RETROACTIVA = [
+    "Sistema caído",
+    "Sin energía eléctrica",
+    "Falla de red",
+    "Falla de la estación/cámara",
+    MOTIVO_OTRO,
+]
+
+TIPOS_CAPTURA_RETROACTIVA = ["visita_completa", "cierre", "correccion_entrada"]
+
 @dataclass(frozen=True)
 class DatosPersona:
     nombre: str
