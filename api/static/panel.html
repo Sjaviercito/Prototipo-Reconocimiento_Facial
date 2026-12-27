@@ -5,18 +5,45 @@
     <title>Bitácora SITE</title>
     <link rel="stylesheet" href="/static/panel.css">
     <link rel="stylesheet" href="/static/nav.css">
+    <style>
+        .aviso-empalme {
+            display: inline-block;
+            background: #fff3cd;
+            color: #7a5b00;
+            border: 1px solid #ffe08a;
+            border-radius: 4px;
+            padding: 2px 6px;
+            font-size: 0.9em;
+            cursor: help;
+        }
+        #form-filtros-historial {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: flex-end;
+            margin-bottom: 15px;
+        }
+        #form-filtros-historial label {
+            display: flex;
+            flex-direction: column;
+            font-size: 0.85em;
+        }
+        #paginacion-historial {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+    </style>
 </head>
 <body>
-    <button id="boton-recarga" onclick="actualizar_todo()">Actualizar</button>
-    <button onclick="cerrarSesionPanel()">Cerrar sesión</button>
-    <button id="boton-panel-admin" onclick="window.location.href='/admin'">Panel Admin</button>
     <h2>Subir nuevo reglamento</h2>
     <div id="reglamento-vigente"></div>
 <form id="form-reglamento">
     <input type="text" id="nombre-version" placeholder="Nombre de versión" required>
     <input type="file" id="archivo-reglamento" accept="application/pdf" required>
     <button type="submit">Subir reglamento</button>
-    
+
 </form>
 
 <p id="mensaje-reglamento"></p>
@@ -26,30 +53,77 @@
             <tr>
                 <th>ID Visita</th>
                 <th>Nombre</th>
-                <th>Fecha</th>
+                <th>Tipo / Organización</th>
+                <th>Asunto</th>
                 <th>Hora entrada</th>
+                <th>Tiempo adentro</th>
+                <th>Tipo entrada</th>
+                <th>Operador</th>
             </tr>
         </thead>
         <tbody id="tabla-adentro"></tbody>
     </table>
+
     <h1>Historial de visitas</h1>
+    <form id="form-filtros-historial">
+        <label>Desde
+            <input type="date" id="filtro-desde" required>
+        </label>
+        <label>Hasta
+            <input type="date" id="filtro-hasta" required>
+        </label>
+        <label>Persona
+            <input type="text" id="filtro-persona" placeholder="Nombre contiene...">
+        </label>
+        <label>Tipo de entrada
+            <select id="filtro-tipo-entrada">
+                <option value="">Todos</option>
+                <option value="facial">Facial</option>
+                <option value="manual">Manual</option>
+                <option value="retroactiva">Retroactiva</option>
+            </select>
+        </label>
+        <label>Asunto
+            <select id="filtro-asunto">
+                <option value="">Todos</option>
+            </select>
+        </label>
+        <button type="submit">Buscar</button>
+        <button type="button" id="boton-exportar-excel" style="display:none">Exportar a Excel</button>
+    </form>
+    <p id="mensaje-historial"></p>
     <table>
         <thead>
             <tr>
                 <th>ID</th>
                 <th>Fecha</th>
                 <th>Nombre</th>
-                <th>Tipo Persona</th>
+                <th>Tipo</th>
+                <th>Organización</th>
+                <th>Asunto</th>
                 <th>Entrada</th>
                 <th>Salida</th>
-                <th>Tipo Entrada</th>
+                <th>Duración</th>
+                <th>Tipo entrada</th>
+                <th>Tipo salida</th>
+                <th>Motivo manual entrada</th>
+                <th>Motivo manual salida</th>
                 <th>Autorizó</th>
-                <th>Op. Entrada</th>
-                <th>Op. Salida</th>
+                <th>Op. entrada</th>
+                <th>Op. salida</th>
+                <th>Site</th>
+                <th>Registrada</th>
+                <th>Captura retroactiva</th>
             </tr>
         </thead>
         <tbody id="tabla-historial"></tbody>
     </table>
+    <div id="paginacion-historial">
+        <button type="button" id="boton-pagina-anterior">Anterior</button>
+        <span id="texto-paginacion"></span>
+        <button type="button" id="boton-pagina-siguiente">Siguiente</button>
+    </div>
+
     <h1>Auditoría</h1>
     <table>
         <thead>
