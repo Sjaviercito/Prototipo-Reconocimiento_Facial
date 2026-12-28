@@ -34,6 +34,9 @@ PLAZO_CAPTURA_RETROACTIVA_DIAS = 7
 TAMANO_MAXIMO_HOJA_BYTES = 10 * 1024 * 1024  # 10 MB
 EXTENSIONES_HOJA_PERMITIDAS = (".jpg", ".jpeg", ".png", ".pdf")
 
+# Contrato 04: historial del panel (decisión 3)
+VISITAS_POR_PAGINA = 50
+
 os.makedirs(INE_DIR, exist_ok=True)
 os.makedirs(ENTRADAS_DIR, exist_ok=True)
 os.makedirs(SALIDAS_DIR, exist_ok=True)

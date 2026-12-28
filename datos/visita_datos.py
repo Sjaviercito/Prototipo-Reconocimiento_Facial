@@ -1,5 +1,6 @@
 
 from datos.conexion import obtener_conexion
+from config import VISITAS_POR_PAGINA
 import sqlite3
 from dominio import DatosVisita, MOTIVO_MANUAL_CAIDA_SISTEMA
 
@@ -127,23 +128,127 @@ def obtener_visitas_abiertas() -> list[sqlite3.Row]:
         conexion.close()
 
 
-def obtener_todas_las_visitas() -> list[sqlite3.Row]:
+def obtener_visitas_abiertas_detalle() -> list[sqlite3.Row]:
+    """Contrato 04, decisión 1: detalle para 'Personas dentro del site' del
+    panel. Ordenado por quien lleva más tiempo adentro (entrada más vieja
+    primero); el tiempo transcurrido se calcula en el frontend, en cada
+    ciclo de polling."""
     conexion = obtener_conexion()
     try:
         cursor = conexion.cursor()
         cursor.execute("""
-            SELECT v.id_visita, v.fecha_visita, p.nombre_persona, p.tipo_persona,
-                v.hora_entrada_visita, v.hora_salida_visita,
-                v.tipo_entrada_visita, v.autorizador_nombre_copiado AS autorizador,
-                ue.nombre_usuario AS operador_entrada, us.nombre_usuario AS operador_salida
+            SELECT v.id_visita, p.nombre_persona, p.tipo_persona,
+                COALESCE(d.nombre_departamento, pr.nombre_proveedor) AS organizacion,
+                a.nombre_asunto,
+                v.fecha_visita, v.hora_entrada_visita,
+                v.tipo_entrada_visita,
+                ue.nombre_usuario AS operador_entrada
             FROM visita v
             JOIN persona p ON v.id_persona = p.id_persona
+            LEFT JOIN departamento d ON p.id_departamento = d.id_departamento
+            LEFT JOIN proveedor pr ON p.id_proveedor = pr.id_proveedor
+            JOIN asunto a ON v.id_asunto = a.id_asunto
+            JOIN usuario ue ON v.id_usuario_entrada = ue.id_usuario
+            WHERE v.hora_salida_visita IS NULL
+            ORDER BY v.fecha_visita ASC, v.hora_entrada_visita ASC
+        """)
+        return cursor.fetchall()
+    finally:
+        conexion.close()
+
+
+def _condiciones_historial(
+    desde: str, hasta: str,
+    persona: str | None,
+    tipo_entrada: str | None,
+    id_asunto: int | None,
+) -> tuple[str, list]:
+    """Contrato 04, decisión 2: siempre con parámetros, nunca concatenando
+    texto de un filtro dentro del SQL."""
+    condiciones = ["v.fecha_visita BETWEEN ? AND ?"]
+    parametros: list = [desde, hasta]
+    if persona:
+        condiciones.append("p.nombre_persona LIKE ? COLLATE NOCASE")
+        parametros.append(f"%{persona}%")
+    if tipo_entrada:
+        condiciones.append("v.tipo_entrada_visita = ?")
+        parametros.append(tipo_entrada)
+    if id_asunto is not None:
+        condiciones.append("v.id_asunto = ?")
+        parametros.append(id_asunto)
+    return " AND ".join(condiciones), parametros
+
+
+def contar_visitas_filtradas(
+    desde: str, hasta: str,
+    persona: str | None = None,
+    tipo_entrada: str | None = None,
+    id_asunto: int | None = None,
+) -> int:
+    where, parametros = _condiciones_historial(desde, hasta, persona, tipo_entrada, id_asunto)
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total
+            FROM visita v
+            JOIN persona p ON v.id_persona = p.id_persona
+            WHERE {where}
+        """, parametros)
+        return cursor.fetchone()["total"]
+    finally:
+        conexion.close()
+
+
+def obtener_visitas_filtradas(
+    desde: str, hasta: str,
+    persona: str | None = None,
+    tipo_entrada: str | None = None,
+    id_asunto: int | None = None,
+    pagina: int | None = None,
+) -> list[sqlite3.Row]:
+    """Contrato 04, decisiones 2, 3 y 8: una sola consulta filtrada,
+    reutilizada por el historial del panel (pagina=1,2,...) y por la
+    exportación a Excel (pagina=None: todo lo filtrado, sin límite)."""
+    where, parametros = _condiciones_historial(desde, hasta, persona, tipo_entrada, id_asunto)
+    limite = ""
+    if pagina is not None:
+        limite = "LIMIT ? OFFSET ?"
+        parametros = parametros + [VISITAS_POR_PAGINA, (pagina - 1) * VISITAS_POR_PAGINA]
+    conexion = obtener_conexion()
+    try:
+        cursor = conexion.cursor()
+        cursor.execute(f"""
+            SELECT v.id_visita, v.fecha_visita, p.nombre_persona, p.tipo_persona,
+                COALESCE(d.nombre_departamento, pr.nombre_proveedor) AS organizacion,
+                a.nombre_asunto,
+                v.hora_entrada_visita, v.hora_salida_visita,
+                v.tipo_entrada_visita, v.tipo_salida_visita,
+                v.motivo_manual_entrada_visita, v.detalle_manual_entrada_visita,
+                v.motivo_manual_salida_visita, v.detalle_manual_salida_visita,
+                v.autorizador_nombre_copiado AS autorizador,
+                ue.nombre_usuario AS operador_entrada,
+                us.nombre_usuario AS operador_salida,
+                s.nombre_site AS site,
+                v.fecha_hora_registro_visita,
+                v.id_captura_retroactiva,
+                cr.sin_firma_reglamento,
+                cr.empalme_detectado,
+                cr.descripcion_empalme
+            FROM visita v
+            JOIN persona p ON v.id_persona = p.id_persona
+            LEFT JOIN departamento d ON p.id_departamento = d.id_departamento
+            LEFT JOIN proveedor pr ON p.id_proveedor = pr.id_proveedor
+            JOIN asunto a ON v.id_asunto = a.id_asunto
             JOIN usuario ue ON v.id_usuario_entrada = ue.id_usuario
             LEFT JOIN usuario us ON v.id_usuario_salida = us.id_usuario
+            JOIN site s ON v.id_site = s.id_site
+            LEFT JOIN captura_retroactiva cr ON v.id_captura_retroactiva = cr.id_captura_retroactiva
+            WHERE {where}
             ORDER BY v.id_visita DESC
-        """)
-        resultado = cursor.fetchall()
-        return resultado
+            {limite}
+        """, parametros)
+        return cursor.fetchall()
     finally:
         conexion.close()
 

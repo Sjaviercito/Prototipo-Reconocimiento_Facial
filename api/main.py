@@ -7,7 +7,7 @@ import io
 from fastapi import Response
 from config import URL_BASE, COOLDOWN_VISITA_SEGUNDOS, SALIDAS_DIR, SITE_ACTUAL
 from config import HOJAS_PAPEL_DIR, EXTENSIONES_HOJA_PERMITIDAS, TAMANO_MAXIMO_HOJA_BYTES
-from datos.visita_datos import obtener_visitas_abiertas, obtener_todas_las_visitas, tiene_visita_abierta
+from datos.visita_datos import obtener_visitas_abiertas, tiene_visita_abierta
 from datos.site_datos import obtener_o_crear_site_actual
 from datos.captura_retroactiva_datos import obtener_captura, obtener_capturas
 from fastapi.responses import HTMLResponse, FileResponse
@@ -45,7 +45,10 @@ from logica.gestion_operadores import validar_pin_unico
 from vision.login_operador import login_operador_web, verificar_cierre_operador
 from vision.reconocimiento_visitante import reconocer_visitante_web
 from vision.reconocimiento import capturar_frame
-from logica.gestion_visitas import registrar_entrada, registrar_salida, puede_procesar, validar_motivo_manual
+from logica.gestion_visitas import (
+    registrar_entrada, registrar_salida, puede_procesar, validar_motivo_manual,
+    listar_personas_dentro, listar_historial_visitas, exportar_historial_visitas,
+)
 from logica.gestion_retroactiva import (
     registrar_captura, aprobar_captura, rechazar_captura, CapturaNoPendienteError,
     validar_captura_visita_completa, validar_captura_cierre, validar_captura_correccion,
@@ -77,10 +80,47 @@ def quien_esta_adentro(sesion: dict = Depends(verificar_sesion)):
     visitas = obtener_visitas_abiertas()
     return {"adentro": [dict(fila) for fila in visitas]}
 
+@app.get("/visitas/adentro")
+def ver_personas_dentro_del_site(sesion: dict = Depends(verificar_sesion)):
+    return {"adentro": listar_personas_dentro()}
+
 @app.get("/visitas")
-def ver_todas_las_visitas(sesion: dict = Depends(verificar_sesion)):
-    visitas = obtener_todas_las_visitas()
-    return {"visitas": [dict(fila) for fila in visitas]}
+def ver_historial_de_visitas(
+    desde: str,
+    hasta: str,
+    persona: str | None = None,
+    tipo_entrada: str | None = None,
+    id_asunto: int | None = None,
+    pagina: int = 1,
+    sesion: dict = Depends(verificar_sesion),
+):
+    try:
+        return listar_historial_visitas(desde, hasta, persona, tipo_entrada, id_asunto, pagina)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/visitas/exportar")
+def exportar_historial_de_visitas(
+    desde: str,
+    hasta: str,
+    persona: str | None = None,
+    tipo_entrada: str | None = None,
+    id_asunto: int | None = None,
+    sesion: dict = Depends(verificar_sesion),
+):
+    try:
+        contenido, nombre_archivo = exportar_historial_visitas(
+            sesion["rol"], sesion["id_usuario"], desde, hasta, persona, tipo_entrada, id_asunto,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
 
 @app.get("/login-page", response_class=HTMLResponse)
 def login_page():

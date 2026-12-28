@@ -28,6 +28,9 @@ MOTIVOS_RETROACTIVA = [
 
 TIPOS_CAPTURA_RETROACTIVA = ["visita_completa", "cierre", "correccion_entrada"]
 
+# Contrato 04, decisión 2: valores válidos del filtro tipo_entrada del historial.
+TIPOS_ENTRADA_VISITA = ["facial", "manual", "retroactiva"]
+
 @dataclass(frozen=True)
 class DatosPersona:
     nombre: str
