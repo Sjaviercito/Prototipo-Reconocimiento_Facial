@@ -10,7 +10,7 @@ from datos.visita_datos import (
     obtener_visitas_abiertas_detalle, obtener_visitas_filtradas, contar_visitas_filtradas,
 )
 from datos.auditoria_datos import insertar_auditoria
-from datetime import datetime
+from datetime import datetime, timedelta
 from dominio import DatosVisita, MOTIVOS_MANUAL, MOTIVO_OTRO, TIPOS_ENTRADA_VISITA
 from config import SITE_ACTUAL, VISITAS_POR_PAGINA
 from utils.exportar_excel import generar_excel_bitacora
@@ -150,10 +150,17 @@ def validar_filtros_historial(desde: str, hasta: str, tipo_entrada: str | None, 
 
 
 def _calcular_duracion(fecha: str, hora_entrada: str, hora_salida: str | None) -> str | None:
+    """El esquema no guarda una fecha de salida separada (solo hora): si la
+    hora de salida es menor que la de entrada, asumimos que la visita cruzó
+    la medianoche y le sumamos un día, en vez de regresar una duración
+    negativa. Ver hallazgo en el PR: las visitas nocturnas siguen mal
+    representadas en general (se resuelve en un contrato aparte)."""
     if not hora_salida:
         return None
     entrada = datetime.strptime(f"{fecha} {hora_entrada}", "%Y-%m-%d %H:%M:%S")
     salida = datetime.strptime(f"{fecha} {hora_salida}", "%Y-%m-%d %H:%M:%S")
+    if salida < entrada:
+        salida += timedelta(days=1)
     return str(salida - entrada)
 
 

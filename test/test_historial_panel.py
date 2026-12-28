@@ -13,6 +13,7 @@ from logica.gestion_visitas import (
     listar_visitas_para_exportar,
     registrar_entrada,
     registrar_salida,
+    serializar_visita_historial,
     validar_filtros_historial,
 )
 
@@ -197,6 +198,42 @@ def test_visita_abierta_en_el_historial_no_trae_duracion(base_temporal):
     visita = listar_visitas_para_exportar(hoy(), hoy())[0]
     assert visita["duracion"] is None
     assert visita["hora_salida_visita"] is None
+
+
+def _fila_visita_de_prueba(**sobrescribir) -> dict:
+    """Una fila con todas las columnas que espera serializar_visita_historial
+    (ver datos/visita_datos.py: obtener_visitas_filtradas), para probar la
+    serialización sin tener que fabricar una visita real por cada caso."""
+    fila = {
+        "id_visita": 1, "fecha_visita": "2026-12-27", "nombre_persona": "Luis",
+        "tipo_persona": "gobierno", "organizacion": "secihti", "nombre_asunto": "redes",
+        "hora_entrada_visita": "08:00:00", "hora_salida_visita": "10:00:00",
+        "tipo_entrada_visita": "facial", "tipo_salida_visita": "facial",
+        "motivo_manual_entrada_visita": None, "detalle_manual_entrada_visita": None,
+        "motivo_manual_salida_visita": None, "detalle_manual_salida_visita": None,
+        "autorizador": "Angel", "operador_entrada": "Op", "operador_salida": "Op",
+        "site": "Site 1", "fecha_hora_registro_visita": "2026-12-27 08:00:00",
+        "id_captura_retroactiva": None, "sin_firma_reglamento": None,
+        "empalme_detectado": 0, "descripcion_empalme": None,
+    }
+    fila.update(sobrescribir)
+    return fila
+
+
+def test_duracion_que_cruza_medianoche_no_da_negativa(base_temporal):
+    # el esquema no guarda una fecha de salida separada (solo hora_salida_visita);
+    # si la salida es "menor" que la entrada, se asume que cruzó la medianoche.
+    fila = _fila_visita_de_prueba(
+        fecha_hora_registro_visita="2026-12-27 23:30:00",
+        hora_entrada_visita="23:30:00", hora_salida_visita="00:15:00",
+    )
+    visita = serializar_visita_historial(fila)
+    assert visita["duracion"] == "0:45:00"
+
+
+def test_duracion_normal_sin_cruzar_medianoche_no_se_altera(base_temporal):
+    visita = serializar_visita_historial(_fila_visita_de_prueba())
+    assert visita["duracion"] == "2:00:00"
 
 
 # --- exportar_historial_visitas: regla de quién exporta + auditoría (decisiones 5, 6, 8) ---
