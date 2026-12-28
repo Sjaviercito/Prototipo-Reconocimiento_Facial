@@ -3,6 +3,12 @@ import io
 from openpyxl import Workbook
 from openpyxl.styles import Font
 
+# Caracteres que Excel/LibreOffice pueden interpretar como el inicio de una
+# fórmula al abrir el archivo ("formula injection"). Varios campos de aquí
+# vienen de texto libre que alguien tecleó (detalle de un motivo manual,
+# búsqueda por persona que termina en "Filtros aplicados" de la hoja Info).
+CARACTERES_PELIGROSOS_EXCEL = ("=", "+", "-", "@", "\t", "\r")
+
 ENCABEZADOS_BITACORA = [
     "ID", "Fecha", "Nombre", "Tipo de persona", "Organización", "Asunto",
     "Entrada", "Salida", "Duración", "Tipo de entrada", "Tipo de salida",
@@ -16,6 +22,25 @@ def _motivo_manual_texto(motivo: str | None, detalle: str | None) -> str:
     if not motivo:
         return ""
     return f"{motivo} ({detalle})" if detalle else motivo
+
+
+def _valor_seguro(valor):
+    """Nunca se escribe un texto que Excel pueda confundir con una fórmula:
+    se antepone un apóstrofo, que además fuerza data_type='s' en openpyxl
+    (lo volvemos a forzar explícito en _escribir_fila_segura, sin depender
+    de ese efecto colateral)."""
+    if isinstance(valor, str) and valor.startswith(CARACTERES_PELIGROSOS_EXCEL):
+        return "'" + valor
+    return valor
+
+
+def _escribir_fila_segura(hoja, valores: list) -> None:
+    fila_segura = [_valor_seguro(valor) for valor in valores]
+    hoja.append(fila_segura)
+    numero_fila = hoja.max_row
+    for numero_columna, (original, escrito) in enumerate(zip(valores, fila_segura), start=1):
+        if escrito is not original:  # _valor_seguro le agregó el apóstrofo
+            hoja.cell(row=numero_fila, column=numero_columna).data_type = "s"
 
 
 def _fila_bitacora(visita: dict) -> list:
@@ -66,7 +91,7 @@ def generar_excel_bitacora(
         celda.font = Font(bold=True)
     hoja.freeze_panes = "A2"
     for visita in visitas:
-        hoja.append(_fila_bitacora(visita))
+        _escribir_fila_segura(hoja, _fila_bitacora(visita))
 
     info = libro.create_sheet("Info")
     info.append(["Campo", "Valor"])
@@ -80,7 +105,7 @@ def generar_excel_bitacora(
         ("Exportado el", fecha_hora_exportacion),
         ("Total de visitas", len(visitas)),
     ]:
-        info.append(fila)
+        _escribir_fila_segura(info, list(fila))
 
     buffer = io.BytesIO()
     libro.save(buffer)

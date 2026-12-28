@@ -1,6 +1,8 @@
+import io
 from datetime import datetime, timedelta
 
 import pytest
+from openpyxl import load_workbook
 
 from datos.auditoria_datos import obtener_toda_la_auditoria
 from datos.visita_datos import contar_visitas_filtradas, obtener_visitas_abiertas_detalle, obtener_visitas_filtradas
@@ -223,3 +225,80 @@ def test_exportar_deja_auditoria_con_los_filtros_y_el_total(base_temporal):
     assert f"desde={hoy()}" in auditoria["accion_auditoria"]
     assert "tipo=manual" in auditoria["accion_auditoria"]
     assert "1 visitas" in auditoria["accion_auditoria"]
+
+
+def test_exportar_excel_nunca_genera_formulas_con_detalle_peligroso(base_temporal):
+    # "formula injection": un detalle que empiece con =, +, -, @, tab o \r
+    # no debe volverse una fórmula al abrir el .xlsx. Con el motivo "Otro"
+    # el detalle queda como "Otro (<detalle>)" (logica/gestion_visitas.py:
+    # serializar_visita_historial + utils/exportar_excel._motivo_manual_texto),
+    # así que aquí se prueba igual: lo que importa es que el valor completo
+    # de la celda nunca empiece con uno de esos caracteres.
+    detalle_peligroso = '=HYPERLINK("http://x","y")'
+    registrar_entrada(
+        id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg", tipo_entrada_visita="manual",
+        id_asunto=1, motivo_manual="Otro", detalle_manual=detalle_peligroso,
+    )
+    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="fs.jpg", tipo_salida_visita="facial")
+
+    contenido, _ = exportar_historial_visitas("admin", 3, hoy(), hoy())
+
+    libro = load_workbook(io.BytesIO(contenido))
+    for hoja in (libro["Bitácora"], libro["Info"]):
+        for fila in hoja.iter_rows():
+            for celda in fila:
+                assert celda.data_type != "f", f"fórmula detectada en {hoja.title}!{celda.coordinate}"
+
+    encabezados = [celda.value for celda in libro["Bitácora"][1]]
+    columna_motivo_entrada = encabezados.index("Motivo manual (entrada)") + 1
+    celda_motivo = libro["Bitácora"].cell(row=2, column=columna_motivo_entrada)
+    assert celda_motivo.value == f'Otro ({detalle_peligroso})'
+    assert celda_motivo.data_type == "s"
+
+
+def test_exportar_excel_nunca_genera_formulas_con_texto_libre_que_si_empieza_peligroso(base_temporal):
+    # a diferencia del motivo manual (siempre viene prefijado por una
+    # palabra fija), un asunto es texto libre y puede llegar tal cual a su
+    # columna: aquí sí se ejercita el apóstrofo + data_type='s'.
+    from datos.asunto_datos import insertar_asunto
+    nombre_asunto_peligroso = '=HYPERLINK("http://x","y")'
+    id_asunto_peligroso = insertar_asunto(nombre_asunto_peligroso)
+    registrar_entrada(
+        id_persona=1, id_usuario_entrada=1, ruta_foto="f.jpg",
+        tipo_entrada_visita="facial", id_asunto=id_asunto_peligroso,
+    )
+    registrar_salida(id_persona=1, id_usuario_salida=1, fotografia_salida_visita="fs.jpg", tipo_salida_visita="facial")
+
+    contenido, _ = exportar_historial_visitas("admin", 3, hoy(), hoy())
+
+    libro = load_workbook(io.BytesIO(contenido))
+    for hoja in (libro["Bitácora"], libro["Info"]):
+        for fila in hoja.iter_rows():
+            for celda in fila:
+                assert celda.data_type != "f", f"fórmula detectada en {hoja.title}!{celda.coordinate}"
+
+    encabezados = [celda.value for celda in libro["Bitácora"][1]]
+    columna_asunto = encabezados.index("Asunto") + 1
+    celda_asunto = libro["Bitácora"].cell(row=2, column=columna_asunto)
+    assert celda_asunto.value == "'" + nombre_asunto_peligroso
+    assert celda_asunto.data_type == "s"
+
+
+def test_exportar_excel_nunca_genera_formulas_con_busqueda_peligrosa(base_temporal):
+    # la búsqueda por persona queda escrita en la hoja "Info" (Filtros
+    # aplicados); tampoco ahí debe volverse una fórmula, aunque no haya
+    # ninguna persona que coincida con la búsqueda.
+    entrar_y_salir()
+    contenido, _ = exportar_historial_visitas("admin", 3, hoy(), hoy(), persona="=1+1")
+
+    libro = load_workbook(io.BytesIO(contenido))
+    for hoja in (libro["Bitácora"], libro["Info"]):
+        for fila in hoja.iter_rows():
+            for celda in fila:
+                assert celda.data_type != "f", f"fórmula detectada en {hoja.title}!{celda.coordinate}"
+
+    fila_filtros = next(f for f in libro["Info"].iter_rows(min_row=2) if f[0].value == "Filtros aplicados")
+    celda_filtros = fila_filtros[1]
+    assert "=1+1" in celda_filtros.value
+    if celda_filtros.value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        assert celda_filtros.data_type == "s"
